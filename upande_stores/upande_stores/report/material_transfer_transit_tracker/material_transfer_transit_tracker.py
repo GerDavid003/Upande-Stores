@@ -454,3 +454,59 @@ def finalize_rows(rows, as_of=None, filters=None):
 		result.append(row)
 
 	return result
+
+
+@frappe.whitelist()
+def get_receipts(ste_detail, link_type):
+	"""Receipts (linked) or FIFO-matched outflows (unlinked) for one outgoing line."""
+	frappe.has_permission("Stock Entry", "read", throw=True)
+
+	if link_type == LINKED:
+		out = []
+		for r in get_receipt_lines_linked([ste_detail]):
+			out.append(
+				{
+					"entry": r.receipt_entry,
+					"voucher_type": "Stock Entry",
+					"posting_date": r.posting_date,
+					"state": "Submitted" if r.docstatus == 1 else "Draft",
+					"qty": flt(r.transfer_qty),
+					"t_warehouse": r.t_warehouse,
+					"owner": r.owner,
+					"kind": RECEIPT,
+				}
+			)
+		return out
+
+	if link_type != MATCHED:
+		frappe.throw(_("Invalid Link Type"))
+
+	line = frappe.db.sql(
+		"""
+		SELECT se.company, d.t_warehouse, d.item_code
+		FROM `tabStock Entry Detail` d
+		INNER JOIN `tabStock Entry` se ON se.name = d.parent
+		WHERE d.name = %(name)s AND d.parenttype = 'Stock Entry'
+		""",
+		{"name": ste_detail},
+		as_dict=True,
+	)
+	if not line:
+		return []
+	line = line[0]
+	allocations = get_fifo_allocations(
+		line.company, [(line.t_warehouse, line.item_code)], get_transit_warehouses(line.company)
+	)
+	return [
+		{
+			"entry": a["voucher_no"],
+			"voucher_type": a["voucher_type"],
+			"posting_date": a["posting_date"],
+			"state": "Matched (FIFO)",
+			"qty": flt(a["qty"]),
+			"t_warehouse": a.get("t_warehouse"),
+			"owner": a.get("owner"),
+			"kind": a["kind"],
+		}
+		for a in allocations.get(ste_detail, [])
+	]

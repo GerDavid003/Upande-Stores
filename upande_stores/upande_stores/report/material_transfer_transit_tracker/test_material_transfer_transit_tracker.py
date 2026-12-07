@@ -16,6 +16,7 @@ from upande_stores.tests.transfer_tracker_fixtures import (
 )
 from upande_stores.upande_stores.report.material_transfer_transit_tracker.material_transfer_transit_tracker import (
 	execute,
+	get_receipts,
 )
 
 
@@ -245,3 +246,35 @@ class TestMaterialTransferTransitTracker(IntegrationTestCase):
 		self.assertEqual(rows[0]["qty_received"], 0)
 		self.assertEqual(rows[0]["qty_sold_issued"], 5)
 		self.assertEqual(rows[0]["target_warehouses"], "")
+
+	def test_get_receipts_linked(self):
+		item, send = self.make_send(10)
+		receive(send, 4)
+		receive(send, 3, submit=False)
+		out = get_receipts(send.items[0].name, "Linked")
+		self.assertEqual(len(out), 2)
+		self.assertEqual({d["state"] for d in out}, {"Submitted", "Draft"})
+		self.assertEqual({d["qty"] for d in out}, {4, 3})
+		self.assertEqual({d["kind"] for d in out}, {"Receipt"})
+		self.assertEqual({d["voucher_type"] for d in out}, {"Stock Entry"})
+
+	def test_get_receipts_matched(self):
+		item = self.make_plain_item()
+		send = transfer(item, STORE_A, TRUCK, 10, posting_date=add_days(today(), -5))
+		transfer(item, TRUCK, STORE_B, 6, posting_date=add_days(today(), -2))
+		out = get_receipts(send.items[0].name, "Matched (no link)")
+		self.assertEqual(len(out), 1)
+		self.assertEqual(out[0]["state"], "Matched (FIFO)")
+		self.assertEqual(out[0]["qty"], 6)
+		self.assertEqual(out[0]["kind"], "Receipt")
+		self.assertEqual(out[0]["t_warehouse"], STORE_B)
+
+	def test_get_receipts_requires_permission(self):
+		item, send = self.make_send(10)
+		line = send.items[0].name
+		frappe.set_user("Guest")
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				get_receipts(line, "Linked")
+		finally:
+			frappe.set_user("Administrator")
