@@ -1,0 +1,35 @@
+frappe.query_reports["Material Transfer Tracker"] = {
+	filters: [
+		{
+			fieldname: "company",
+			label: __("Company"),
+			fieldtype: "Link",
+			options: "Company",
+			default: frappe.defaults.get_user_default("Company"),
+			reqd: 1,
+		},
+		{
+			fieldname: "from_date",
+			label: __("From Date"),
+			fieldtype: "Date",
+			default: frappe.datetime.add_days(frappe.datetime.get_today(), -30),
+			reqd: 1,
+		},
+		{
+			fieldname: "to_date",
+			label: __("To Date"),
+			fieldtype: "Date",
+			default: frappe.datetime.get_today(),
+			reqd: 1,
+		},
+		{ fieldname: "source_warehouse", label: __("Source Warehouse"), fieldtype: "Link", options: "Warehouse" },
+		{ fieldname: "target_warehouse", label: __("Target Warehouse"), fieldtype: "Link", options: "Warehouse" },
+		{ fieldname: "item_code", label: __("Item Code"), fieldtype: "Link", options: "Item" },
+		{ fieldname: "item_group", label: __("Item Group"), fieldtype: "Link", options: "Item Group" },
+		{ fieldname: "farm", label: __("Farm"), fieldtype: "Link", options: "Farm" },
+		{ fieldname: "business_unit", label: __("Business Unit"), fieldtype: "Link", options: "Business Unit" },
+		{ fieldname: "stock_entry_type", label: __("Stock Entry Type"), fieldtype: "Link", options: "Stock Entry Type" },
+		{ fieldname: "material_request", label: __("Material Request"), fieldtype: "Link", options: "Material Request" },
+		{ fieldname: "include_drafts", label: __("Include Drafts"), fieldtype: "Check", default: 0 },
+	],
+};
