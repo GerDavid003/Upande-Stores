@@ -1,0 +1,399 @@
+{
+ "actions": [],
+ "autoname": "naming_series:",
+ "creation": "2026-12-04 16:00:00",
+ "description": "One per warehouse per day: the day's register of returnable tools issued and returned.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "naming_series",
+  "company",
+  "posting_date",
+  "column_break_header",
+  "supervisor",
+  "supervisor_name",
+  "warehouse",
+  "accounting_dimensions_section",
+  "cost_center",
+  "dimension_col_break",
+  "project",
+  "biometric_section",
+  "biometric_approval",
+  "requires_biometric",
+  "column_break_biometric",
+  "biometric_status",
+  "items_section",
+  "items",
+  "salary_recovery_tab",
+  "salary_recovery_section",
+  "salary_recovery_applicable",
+  "recoveries",
+  "more_info_tab",
+  "status_details_section",
+  "status",
+  "loss_stock_entry",
+  "closed_at",
+  "close_reason",
+  "column_break_hold",
+  "held_at",
+  "hold_reason",
+  "remarks_section",
+  "remarks",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "default": "MAT-TM-.YYYY.-",
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "hidden": 1,
+   "label": "Series",
+   "no_copy": 1,
+   "options": "MAT-TM-.YYYY.-",
+   "print_hide": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "remember_last_selected_value": 1,
+   "reqd": 1
+  },
+  {
+   "default": "Today",
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_header",
+   "fieldtype": "Column Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "description": "Filled into new rows. Change it during the day when another gang's supervisor takes over.",
+   "fieldname": "supervisor",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Default Supervisor",
+   "options": "Employee"
+  },
+  {
+   "allow_on_submit": 1,
+   "fetch_from": "supervisor.employee_name",
+   "fieldname": "supervisor_name",
+   "fieldtype": "Data",
+   "label": "Default Supervisor Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "warehouse",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Tool Store Warehouse",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "description": "Default for new rows. Each row can have its own.",
+   "fieldname": "accounting_dimensions_section",
+   "fieldtype": "Section Break",
+   "label": "Accounting Dimensions"
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Cost Center",
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "dimension_col_break",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "project",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Project",
+   "options": "Project"
+  },
+  {
+   "fieldname": "biometric_section",
+   "fieldtype": "Section Break",
+   "label": "Biometric Approval"
+  },
+  {
+   "fieldname": "biometric_approval",
+   "fieldtype": "Select",
+   "label": "Biometric Approval",
+   "options": "\nEach Employee\nSupervisor\nNot Applicable",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "requires_biometric",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Requires Biometric",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_biometric",
+   "fieldtype": "Column Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "requires_biometric",
+   "fieldname": "biometric_status",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Verification Status",
+   "no_copy": 1,
+   "options": "\nPending\nPartially Verified\nVerified",
+   "read_only": 1
+  },
+  {
+   "fieldname": "items_section",
+   "fieldtype": "Section Break",
+   "label": "Tools"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Tools",
+   "options": "Tools Management Item",
+   "reqd": 1
+  },
+  {
+   "depends_on": "salary_recovery_applicable",
+   "fieldname": "salary_recovery_tab",
+   "fieldtype": "Tab Break",
+   "label": "Salary Recovery"
+  },
+  {
+   "description": "Losses on rows marked Deduct Loss from Salary, one row per employee. HR agrees each recovery with the employee, fills in the decision, payment plan and signed agreement, then uses Salary Recovery > Apply HR Decisions. Nothing reaches payroll before then.",
+   "fieldname": "salary_recovery_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "default": "0",
+   "fieldname": "salary_recovery_applicable",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Salary Recovery Applicable",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "recoveries",
+   "fieldtype": "Table",
+   "label": "Salary Recovery",
+   "no_copy": 1,
+   "options": "Tools Management Recovery",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "more_info_tab",
+   "fieldtype": "Tab Break",
+   "label": "More Info"
+  },
+  {
+   "fieldname": "status_details_section",
+   "fieldtype": "Section Break",
+   "label": "Status"
+  },
+  {
+   "allow_on_submit": 1,
+   "default": "Draft",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "no_copy": 1,
+   "options": "Draft\nIssued\nPartially Returned\nReturned\nOn Hold\nClosed\nCancelled",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "loss_stock_entry",
+   "fieldname": "loss_stock_entry",
+   "fieldtype": "Link",
+   "label": "Loss Stock Entry",
+   "no_copy": 1,
+   "options": "Stock Entry",
+   "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "closed_at",
+   "fieldname": "closed_at",
+   "fieldtype": "Datetime",
+   "label": "Closed At",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "close_reason",
+   "fieldname": "close_reason",
+   "fieldtype": "Small Text",
+   "label": "Reason for Closing",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_hold",
+   "fieldtype": "Column Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "held_at",
+   "fieldname": "held_at",
+   "fieldtype": "Datetime",
+   "label": "Put on Hold At",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "hold_reason",
+   "fieldname": "hold_reason",
+   "fieldtype": "Small Text",
+   "label": "Reason for Hold",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "remarks_section",
+   "fieldtype": "Section Break",
+   "label": "Remarks"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Tools Management",
+   "print_hide": 1,
+   "read_only": 1
+  }
+ ],
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-07 19:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Upande Stores",
+ "name": "Tools Management",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "amend": 1,
+   "cancel": 1,
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock User",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "amend": 1,
+   "cancel": 1,
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "role": "HR Manager",
+   "read": 1,
+   "print": 1,
+   "report": 1,
+   "export": 1,
+   "email": 1,
+   "write": 1
+  },
+  {
+   "role": "HR User",
+   "read": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "Stock Manager",
+   "permlevel": 1,
+   "read": 1
+  },
+  {
+   "role": "Stock User",
+   "permlevel": 1,
+   "read": 1
+  },
+  {
+   "role": "HR Manager",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "HR User",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "System Manager",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "warehouse,posting_date,status",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "warehouse",
+ "track_changes": 1
+}

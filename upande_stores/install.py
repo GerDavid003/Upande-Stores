@@ -1,12 +1,15 @@
+import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 
 def after_install():
 	setup_custom_fields()
+	setup_accounting_dimensions()
 
 
 def after_migrate():
 	setup_custom_fields()
+	setup_accounting_dimensions()
 
 
 def setup_custom_fields():
@@ -16,6 +19,21 @@ def setup_custom_fields():
 			df.setdefault("module", "Upande Stores")
 
 	create_custom_fields(custom_fields, update=True)
+
+
+
+def setup_accounting_dimensions():
+	"""Add the instance's existing accounting dimensions to our doctypes.
+
+	Dimensions created later are added by ERPNext itself, because the doctypes are
+	listed in the accounting_dimension_doctypes hook.
+	"""
+	from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import (
+		create_accounting_dimensions_for_doctype,
+	)
+
+	for doctype in frappe.get_hooks("accounting_dimension_doctypes", app_name="upande_stores"):
+		create_accounting_dimensions_for_doctype(doctype)
 
 
 def get_custom_fields():
@@ -108,6 +126,17 @@ def get_custom_fields():
 				"read_only": 1,
 				"no_copy": 1,
 			},
+			{
+				"fieldname": "tools_management",
+				"fieldtype": "Link",
+				"label": "Tools Management",
+				"options": "Tools Management",
+				"insert_after": "stock_entry_type",
+				"depends_on": "tools_management",
+				"read_only": 1,
+				"no_copy": 1,
+				"search_index": 1,
+			},
 		],
 		# Same fieldname on both item tables so ERPNext's Material Request -> Stock Entry
 		# mapper copies the employee across automatically.
@@ -147,6 +176,46 @@ def get_custom_fields():
 				"fetch_from": "employee.employee_name",
 				"insert_after": "employee",
 				"read_only": 1,
+			},
+			{
+				"fieldname": "tool_loss_type",
+				"fieldtype": "Select",
+				"label": "Tool Loss Type",
+				"options": "\nDamaged\nLost",
+				"insert_after": "employee_name",
+				"depends_on": "tool_loss_type",
+				"read_only": 1,
+				"no_copy": 1,
+			},
+			{
+				"fieldname": "tool_recipient_type",
+				"fieldtype": "Select",
+				"label": "Tool Issued To",
+				"options": "\nEmployee\nVisitor\nTemporary Worker",
+				"insert_after": "tool_loss_type",
+				"depends_on": "tool_loss_type",
+				"read_only": 1,
+				"no_copy": 1,
+			},
+			{
+				"fieldname": "tool_recipient",
+				"fieldtype": "Data",
+				"label": "Tool Recipient",
+				"insert_after": "tool_recipient_type",
+				"depends_on": "tool_loss_type",
+				"read_only": 1,
+				"no_copy": 1,
+			},
+		],
+		# Visitors and temporary workers borrow tools as Contacts; only contacts
+		# with an ID number can be picked on Tools Management.
+		"Contact": [
+			{
+				"fieldname": "id_number",
+				"fieldtype": "Data",
+				"label": "ID / Passport No.",
+				"insert_after": "mobile_no",
+				"in_standard_filter": 1,
 			},
 		],
 		"Stock Settings": [
@@ -191,5 +260,64 @@ def get_custom_fields():
 				"issue lines requested for the employee who signs for it.",
 				"insert_after": "employee_stock_entry_section",
 			},
+			{
+				"fieldname": "returnable_tools_section",
+				"fieldtype": "Section Break",
+				"label": "Returnable Tools",
+				"insert_after": "allow_collection_on_behalf",
+			},
+			{
+				"fieldname": "returnable_tool_item_groups",
+				"fieldtype": "Table MultiSelect",
+				"label": "Returnable Tool Item Groups",
+				"options": "Returnable Tool Item Group",
+				"description": "Only items in these groups (or groups beneath them) can be issued on Tools Management.",
+				"insert_after": "returnable_tools_section",
+			},
+			{
+				"fieldname": "default_tool_store_warehouse",
+				"fieldtype": "Link",
+				"label": "Default Tool Store Warehouse",
+				"options": "Warehouse",
+				"insert_after": "returnable_tool_item_groups",
+			},
+			{
+				"fieldname": "returnable_tools_column_break",
+				"fieldtype": "Column Break",
+				"insert_after": "default_tool_store_warehouse",
+			},
+			{
+				"fieldname": "tool_loss_stock_entry_type",
+				"fieldtype": "Link",
+				"label": "Tool Loss Stock Entry Type",
+				"options": "Stock Entry Type",
+				"description": "A Material Issue type, used for the Stock Entry that writes off damaged and lost tools.",
+				"insert_after": "returnable_tools_column_break",
+			},
+			{
+				"fieldname": "tool_loss_expense_account",
+				"fieldtype": "Link",
+				"label": "Tool Loss Expense Account",
+				"options": "Account",
+				"insert_after": "tool_loss_stock_entry_type",
+			},
+			*get_hrms_settings_fields(),
 		],
 	}
+
+
+def get_hrms_settings_fields():
+	# Salary Component only exists with HRMS installed.
+	if "hrms" not in frappe.get_installed_apps():
+		return []
+
+	return [
+		{
+			"fieldname": "tool_loss_salary_component",
+			"fieldtype": "Link",
+			"label": "Tool Loss Salary Component",
+			"options": "Salary Component",
+			"description": "Deduction component used when a Tools Management row is marked Deduct Loss from Salary.",
+			"insert_after": "tool_loss_expense_account",
+		},
+	]

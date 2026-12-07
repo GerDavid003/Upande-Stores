@@ -1,0 +1,456 @@
+{
+ "actions": [],
+ "creation": "2026-12-04 16:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "recipient_type",
+  "employee",
+  "employee_name",
+  "contact",
+  "borrower_name",
+  "borrower_id_number",
+  "borrower_phone",
+  "recipient_name",
+  "column_break_holder",
+  "supervisor",
+  "supervisor_name",
+  "tool_section",
+  "item_code",
+  "item_name",
+  "has_serial_no",
+  "serial_no",
+  "column_break_tool",
+  "uom",
+  "conversion_factor",
+  "stock_uom",
+  "column_break_qty",
+  "qty_issued",
+  "stock_qty",
+  "actual_qty",
+  "available_qty",
+  "section_break_return",
+  "issued_at",
+  "returned_at",
+  "column_break_recovery",
+  "qty_returned",
+  "qty_damaged",
+  "qty_lost",
+  "loss_section",
+  "deduct_from_salary",
+  "charge_borrower",
+  "loss_value",
+  "column_break_charge",
+  "charge_paid",
+  "charge_receipt",
+  "accounting_dimensions_section",
+  "cost_center",
+  "dimension_col_break",
+  "project",
+  "section_break_biometric",
+  "bio_status",
+  "verified_by",
+  "verified_by_name",
+  "column_break_bio",
+  "verified_at",
+  "biometric_log"
+ ],
+ "fields": [
+  {
+   "default": "Employee",
+   "fieldname": "recipient_type",
+   "fieldtype": "Select",
+   "label": "Issued To",
+   "options": "Employee\nVisitor\nTemporary Worker",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "columns": 2,
+   "depends_on": "eval:doc.recipient_type == 'Employee'",
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Employee",
+   "options": "Employee",
+   "mandatory_depends_on": "eval:doc.recipient_type == 'Employee'"
+  },
+  {
+   "depends_on": "eval:doc.recipient_type == 'Employee'",
+   "fetch_from": "employee.employee_name",
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "label": "Employee Name",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.recipient_type != 'Employee'",
+   "description": "Pick a contact with an ID / Passport No., or leave blank and type their details below.",
+   "fieldname": "contact",
+   "fieldtype": "Link",
+   "label": "Borrower (Contact)",
+   "options": "Contact"
+  },
+  {
+   "depends_on": "eval:doc.recipient_type != 'Employee'",
+   "fetch_from": "contact.full_name",
+   "fetch_if_empty": 0,
+   "fieldname": "borrower_name",
+   "fieldtype": "Data",
+   "label": "Borrower Name",
+   "mandatory_depends_on": "eval:doc.recipient_type != 'Employee'",
+   "read_only_depends_on": "eval:doc.contact"
+  },
+  {
+   "depends_on": "eval:doc.recipient_type != 'Employee'",
+   "fetch_from": "contact.id_number",
+   "fieldname": "borrower_id_number",
+   "fieldtype": "Data",
+   "label": "Borrower ID / Passport No.",
+   "read_only_depends_on": "eval:doc.contact"
+  },
+  {
+   "depends_on": "eval:doc.recipient_type != 'Employee'",
+   "fetch_from": "contact.mobile_no",
+   "fieldname": "borrower_phone",
+   "fieldtype": "Data",
+   "label": "Borrower Phone",
+   "read_only_depends_on": "eval:doc.contact"
+  },
+  {
+   "description": "Employee or borrower name, for reports.",
+   "fieldname": "recipient_name",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Recipient",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_holder",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Defaults from the Tools Management's Default Supervisor. Scans for visitors and temporary workers.",
+   "fieldname": "supervisor",
+   "fieldtype": "Link",
+   "label": "Supervisor",
+   "options": "Employee"
+  },
+  {
+   "fetch_from": "supervisor.employee_name",
+   "fieldname": "supervisor_name",
+   "fieldtype": "Data",
+   "label": "Supervisor Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tool_section",
+   "fieldtype": "Section Break",
+   "label": "Tool"
+  },
+  {
+   "columns": 2,
+   "fieldname": "item_code",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Tool",
+   "options": "Item",
+   "reqd": 1
+  },
+  {
+   "fetch_from": "item_code.item_name",
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "label": "Tool Name",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fetch_from": "item_code.has_serial_no",
+   "fieldname": "has_serial_no",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Has Serial No",
+   "read_only": 1
+  },
+  {
+   "depends_on": "has_serial_no",
+   "mandatory_depends_on": "has_serial_no",
+   "description": "The tool's ERPNext serial number. One serial per row, so Qty Issued is 1.",
+   "fieldname": "serial_no",
+   "fieldtype": "Link",
+   "label": "Serial No",
+   "options": "Serial No",
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_tool",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 1,
+   "description": "Defaults to the tool's stock UOM. Another UOM needs a conversion on the Item.",
+   "fieldname": "uom",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "UOM",
+   "options": "UOM",
+   "reqd": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "conversion_factor",
+   "fieldtype": "Float",
+   "label": "UOM Conversion Factor",
+   "precision": "9",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fetch_from": "item_code.stock_uom",
+   "fieldname": "stock_uom",
+   "fieldtype": "Link",
+   "label": "Stock UOM",
+   "options": "UOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_qty",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 1,
+   "fieldname": "qty_issued",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Qty Issued",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "stock_qty",
+   "fieldtype": "Float",
+   "label": "Qty Issued (Stock UOM)",
+   "read_only": 1
+  },
+  {
+   "description": "Stock in the warehouse (Bin).",
+   "fieldname": "actual_qty",
+   "fieldtype": "Float",
+   "label": "Actual Qty in Warehouse (Stock UOM)",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "Actual qty minus tools still out on other open days.",
+   "fieldname": "available_qty",
+   "fieldtype": "Float",
+   "label": "Available Qty (Stock UOM)",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:parent.docstatus > 0",
+   "fieldname": "section_break_return",
+   "fieldtype": "Section Break",
+   "label": "Issue and Return"
+  },
+  {
+   "allow_on_submit": 1,
+   "description": "When the tools were handed over: at submit, when the row was added to the submitted form, or at the biometric scan.",
+   "fieldname": "issued_at",
+   "fieldtype": "Datetime",
+   "label": "Issued At",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "description": "Filled in when every tool on the row is returned, damaged or lost. Can be corrected.",
+   "fieldname": "returned_at",
+   "fieldtype": "Datetime",
+   "label": "Returned At",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_recovery",
+   "fieldtype": "Column Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "columns": 1,
+   "fieldname": "qty_returned",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Qty Returned",
+   "no_copy": 1,
+   "non_negative": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "columns": 1,
+   "fieldname": "qty_damaged",
+   "fieldtype": "Float",
+   "label": "Qty Damaged",
+   "no_copy": 1,
+   "non_negative": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "columns": 1,
+   "fieldname": "qty_lost",
+   "fieldtype": "Float",
+   "label": "Qty Lost",
+   "no_copy": 1,
+   "non_negative": 1
+  },
+  {
+   "depends_on": "eval:parent.docstatus > 0",
+   "fieldname": "loss_section",
+   "fieldtype": "Section Break",
+   "label": "Loss Recovery"
+  },
+  {
+   "allow_on_submit": 1,
+   "description": "On close, the value of damaged and lost tools goes to HR on the Salary Recovery tab. HR agrees the amount and payment plan with the employee before anything is deducted.",
+   "fieldname": "deduct_from_salary",
+   "fieldtype": "Check",
+   "label": "Deduct Loss from Salary",
+   "no_copy": 1,
+   "depends_on": "eval:doc.recipient_type == 'Employee'"
+  },
+  {
+   "allow_on_submit": 1,
+   "default": "0",
+   "depends_on": "eval:doc.recipient_type != 'Employee'",
+   "description": "On close, the value of the damaged and lost tools is recorded on this row as a charge to collect from the borrower.",
+   "fieldname": "charge_borrower",
+   "fieldtype": "Check",
+   "label": "Charge Borrower for Loss",
+   "no_copy": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "loss_value",
+   "description": "Value of the damaged and lost tools, from the loss Stock Entry at close.",
+   "fieldname": "loss_value",
+   "fieldtype": "Currency",
+   "label": "Loss Value",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_charge",
+   "fieldtype": "Column Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "default": "0",
+   "depends_on": "eval:doc.charge_borrower && doc.loss_value",
+   "description": "Tick once the borrower has paid. Can be updated after the day is closed.",
+   "fieldname": "charge_paid",
+   "fieldtype": "Check",
+   "label": "Charge Paid",
+   "no_copy": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "eval:doc.charge_borrower && doc.loss_value",
+   "fieldname": "charge_receipt",
+   "fieldtype": "Data",
+   "label": "Receipt / Reference No.",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "accounting_dimensions_section",
+   "fieldtype": "Section Break",
+   "label": "Accounting Dimensions"
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "dimension_col_break",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "project",
+   "fieldtype": "Link",
+   "label": "Project",
+   "options": "Project"
+  },
+  {
+   "depends_on": "eval:parent.requires_biometric",
+   "fieldname": "section_break_biometric",
+   "fieldtype": "Section Break",
+   "label": "Biometric Verification"
+  },
+  {
+   "allow_on_submit": 1,
+   "columns": 1,
+   "fieldname": "bio_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Verification",
+   "no_copy": 1,
+   "options": "\nPending\nVerified",
+   "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "verified_by",
+   "fieldtype": "Link",
+   "label": "Verified By",
+   "no_copy": 1,
+   "options": "Employee",
+   "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fetch_from": "verified_by.employee_name",
+   "fieldname": "verified_by_name",
+   "fieldtype": "Data",
+   "label": "Verified By Name",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_bio",
+   "fieldtype": "Column Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "verified_at",
+   "fieldtype": "Datetime",
+   "label": "Verified At",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "biometric_log",
+   "fieldtype": "Link",
+   "label": "Biometric Log",
+   "no_copy": 1,
+   "options": "Biometric Logs",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-07 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Upande Stores",
+ "name": "Tools Management Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

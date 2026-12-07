@@ -46,6 +46,7 @@ required_apps = ["erpnext", "upande_ta"]
 doctype_js = {
 	"Stock Entry": "public/js/stock_entry.js",
 	"Material Request": "public/js/material_request.js",
+	"Stock Settings": "public/js/stock_settings.js",
 }
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -142,11 +143,30 @@ after_migrate = "upande_stores.install.after_migrate"
 # ---------------
 # Hook on document methods and events
 
-doc_events = {
-	"Stock Settings": {"validate": "upande_stores.employee_issuance.validate_stock_settings"},
-	"Material Request": {"validate": "upande_stores.employee_issuance.validate_material_request"},
-	"Stock Entry": {"validate": "upande_stores.employee_issuance.validate_stock_entry"},
+override_whitelisted_methods = {
+	"erpnext.stock.doctype.material_request.material_request.make_stock_entry": "upande_stores.cost_center.make_stock_entry",
 }
+
+doc_events = {
+	"Stock Settings": {
+		"validate": [
+			"upande_stores.employee_issuance.validate_stock_settings",
+			"upande_stores.upande_stores.doctype.tools_management.tools_management.validate_stock_settings",
+		]
+	},
+	"Material Request": {"validate": "upande_stores.employee_issuance.validate_material_request"},
+	"Stock Entry": {
+		"validate": "upande_stores.employee_issuance.validate_stock_entry",
+		"before_insert": "upande_stores.cost_center.before_insert",
+		"before_cancel": "upande_stores.upande_stores.doctype.tools_management.tools_management.prevent_direct_cancel",
+	},
+	"Biometric Logs": {
+		"after_insert": "upande_stores.upande_stores.doctype.tools_management.tools_management.verify_pending_tool_rows",
+	},
+}
+
+# ERPNext adds every accounting dimension (including ones created later) to these.
+accounting_dimension_doctypes = ["Tools Management", "Tools Management Item"]
 
 # Scheduled Tasks
 # ---------------
