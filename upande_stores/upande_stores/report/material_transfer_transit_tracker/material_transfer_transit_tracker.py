@@ -3,6 +3,7 @@ from frappe import _
 from frappe.utils import cint, flt, getdate, today
 
 from upande_stores.upande_stores.report.transfer_tracker_utils import (
+	fifo_allocate,
 	get_ageing_bucket,
 	get_days_in_transit,
 	get_flower_item_groups,
@@ -25,8 +26,13 @@ def execute(filters=None):
 	transit_whs = get_transit_warehouses(filters.company)
 
 	rows = []
-	if filters.get("link_type") in (None, "", LINKED):
+	link_type = filters.get("link_type")
+	if link_type in (None, "", LINKED):
 		rows.extend(get_linked_rows(filters, flower_groups, transit_whs))
+	if link_type in (None, "", MATCHED):
+		rows.extend(get_unlinked_rows(filters, flower_groups, transit_whs))
+	rows.sort(key=lambda r: (r["outgoing_entry"], r.get("idx") or 0))
+	rows.sort(key=lambda r: getdate(r["posting_date"]), reverse=True)
 
 	return get_columns(), finalize_rows(rows, filters=filters)
 
@@ -109,6 +115,7 @@ def get_linked_rows(filters, flower_groups, transit_whs):
 		SELECT
 			se.name AS outgoing_entry,
 			d.name AS ste_detail,
+			d.idx,
 			se.posting_date,
 			se.stock_entry_type,
 			d.item_code,
@@ -167,6 +174,200 @@ def get_linked_rows(filters, flower_groups, transit_whs):
 			receipt_count=len(entries),
 			last_receipt_date=last_date,
 			target_warehouses=", ".join(sorted(targets)),
+		)
+
+	return sends
+
+
+RECEIPT = "Receipt"
+SOLD_ISSUED = "Sold / Issued"
+
+
+def get_fifo_allocations(company, pairs, transit_whs):
+	"""FIFO-match outflows to unlinked sends for (transit warehouse, item) pairs.
+
+	Returns {send line name: [allocation, ...]}; allocations carry qty (stock UOM),
+	kind, voucher_type, voucher_no, posting_date, t_warehouse and owner.
+	"""
+	allocations, _sends = _fifo_match(company, pairs, transit_whs)
+	return allocations
+
+
+def _fifo_match(company, pairs, transit_whs):
+	"""Return (allocations, sends) where sends maps send line name -> its SLE info."""
+	if not pairs or not transit_whs:
+		return {}, {}
+
+	items = sorted({item for _wh, item in pairs})
+	warehouses = sorted({wh for wh, _item in pairs})
+	wanted = set(pairs)
+	transit_set = set(transit_whs)
+
+	sles = frappe.db.sql(
+		"""
+		SELECT
+			sle.name AS sle_name,
+			sle.item_code,
+			sle.warehouse,
+			sle.actual_qty,
+			sle.posting_datetime,
+			sle.posting_date,
+			sle.voucher_type,
+			sle.voucher_no,
+			sle.voucher_detail_no,
+			se.purpose,
+			se.add_to_transit,
+			se.outgoing_stock_entry,
+			se.owner AS entry_owner,
+			d.s_warehouse,
+			d.t_warehouse,
+			d.ste_detail
+		FROM `tabStock Ledger Entry` sle
+		LEFT JOIN `tabStock Entry` se
+			ON sle.voucher_type = 'Stock Entry' AND se.name = sle.voucher_no
+		LEFT JOIN `tabStock Entry Detail` d
+			ON sle.voucher_type = 'Stock Entry' AND d.name = sle.voucher_detail_no
+		WHERE sle.item_code IN %(items)s
+			AND sle.warehouse IN %(warehouses)s
+			AND sle.company = %(company)s
+			AND sle.is_cancelled = 0
+		ORDER BY sle.posting_datetime, sle.creation
+		""",
+		{"items": tuple(items), "warehouses": tuple(warehouses), "company": company},
+		as_dict=True,
+	)
+
+	sends_by_key, outflows_by_key, send_info = {}, {}, {}
+	for sle in sles:
+		key = (sle.warehouse, sle.item_code)
+		if key not in wanted:
+			continue
+		is_transfer = sle.voucher_type == "Stock Entry" and sle.purpose == "Material Transfer"
+		if flt(sle.actual_qty) > 0:
+			if is_transfer and not cint(sle.add_to_transit) and sle.s_warehouse not in transit_set:
+				sends_by_key.setdefault(key, []).append(
+					{"name": sle.voucher_detail_no, "qty": flt(sle.actual_qty), "posting_datetime": sle.posting_datetime}
+				)
+				send_info[sle.voucher_detail_no] = sle
+		elif flt(sle.actual_qty) < 0:
+			if sle.ste_detail and sle.outgoing_stock_entry:
+				continue  # linked receipt
+			outflows_by_key.setdefault(key, []).append(
+				{
+					"qty": -flt(sle.actual_qty),
+					"posting_datetime": sle.posting_datetime,
+					"kind": RECEIPT if is_transfer else SOLD_ISSUED,
+					"voucher_type": sle.voucher_type,
+					"voucher_no": sle.voucher_no,
+					"posting_date": sle.posting_date,
+					"t_warehouse": (sle.t_warehouse if is_transfer else None),
+					"owner": sle.entry_owner,
+				}
+			)
+
+	allocations = {}
+	for key, sends in sends_by_key.items():
+		allocations.update(fifo_allocate(sends, outflows_by_key.get(key, [])))
+	return allocations, send_info
+
+
+def get_unlinked_rows(filters, flower_groups, transit_whs):
+	"""One row per plain Material Transfer line into a transit warehouse, receipts matched FIFO."""
+	if not transit_whs:
+		return []
+
+	pairs = frappe.db.sql(
+		"""
+		SELECT b.warehouse, b.item_code
+		FROM `tabBin` b
+		INNER JOIN `tabItem` i ON i.name = b.item_code
+		WHERE b.warehouse IN %(transit)s
+			AND i.item_group NOT IN %(flower_groups)s
+		""",
+		{"transit": tuple(transit_whs), "flower_groups": tuple(flower_groups) or ("",)},
+	)
+	pairs = [tuple(p) for p in pairs]
+	allocations, send_info = _fifo_match(filters.company, pairs, transit_whs)
+	if not send_info:
+		return []
+
+	outstanding_only = cint(filters.get("outstanding_only"))
+	from_date, to_date = getdate(filters.from_date), getdate(filters.to_date)
+
+	candidates = []
+	for name, sle in send_info.items():
+		posting_date = getdate(sle.posting_date)
+		if posting_date > to_date:
+			continue
+		if not outstanding_only and posting_date < from_date:
+			continue
+		candidates.append(name)
+	if not candidates:
+		return []
+
+	values = {"names": tuple(candidates)}
+	conditions = []
+	for key, clause in (
+		("source_warehouse", "d.s_warehouse = %(source_warehouse)s"),
+		("transit_warehouse", "d.t_warehouse = %(transit_warehouse)s"),
+		("item_code", "d.item_code = %(item_code)s"),
+		("item_group", "i.item_group = %(item_group)s"),
+		("farm", "COALESCE(NULLIF(d.farm, ''), se.farm) = %(farm)s"),
+		("business_unit", "COALESCE(NULLIF(d.business_unit, ''), se.business_unit) = %(business_unit)s"),
+	):
+		if filters.get(key):
+			values[key] = filters[key]
+			conditions.append(clause)
+	where_extra = "".join(f" AND {c}" for c in conditions)
+
+	sends = frappe.db.sql(
+		f"""
+		SELECT
+			se.name AS outgoing_entry,
+			d.name AS ste_detail,
+			d.idx,
+			se.posting_date,
+			se.stock_entry_type,
+			d.item_code,
+			d.item_name,
+			i.item_group,
+			d.uom,
+			d.conversion_factor,
+			d.stock_uom,
+			d.transfer_qty AS qty_sent,
+			d.valuation_rate,
+			d.s_warehouse AS source_warehouse,
+			d.t_warehouse AS transit_warehouse,
+			COALESCE(NULLIF(d.farm, ''), se.farm) AS farm,
+			COALESCE(NULLIF(d.business_unit, ''), se.business_unit) AS business_unit,
+			se.company,
+			se.owner AS sent_by
+		FROM `tabStock Entry Detail` d
+		INNER JOIN `tabStock Entry` se ON se.name = d.parent
+		INNER JOIN `tabItem` i ON i.name = d.item_code
+		WHERE d.name IN %(names)s
+			{where_extra}
+		ORDER BY se.posting_date DESC, se.name, d.idx
+		""",
+		values,
+		as_dict=True,
+	)
+
+	for send in sends:
+		allocs = allocations.get(send.ste_detail, [])
+		receipts = [a for a in allocs if a["kind"] == RECEIPT]
+		received = sum(a["qty"] for a in receipts)
+		sold_issued = sum(a["qty"] for a in allocs if a["kind"] == SOLD_ISSUED)
+		targets = sorted({a["t_warehouse"] for a in receipts if a["t_warehouse"]})
+		last_date = max((getdate(a["posting_date"]) for a in allocs), default=None)
+		send.update(
+			link_type=MATCHED,
+			qty_received=received,
+			qty_draft=0,
+			qty_sold_issued=sold_issued,
+			receipt_count=len({a["voucher_no"] for a in allocs}),
+			last_receipt_date=last_date,
+			target_warehouses=", ".join(targets),
 		)
 
 	return sends

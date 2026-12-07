@@ -58,6 +58,19 @@ class TestTransferTrackerUtils(UnitTestCase):
 		res = fifo_allocate(sends, outflows)
 		self.assertEqual([r["qty"] for r in res["A"]], [3])
 
+	def test_fifo_fractional_no_residual(self):
+		sends = [
+			{"name": "A", "qty": 0.1, "posting_datetime": "2026-12-01 10:00:00"},
+			{"name": "B", "qty": 0.2, "posting_datetime": "2026-12-01 11:00:00"},
+		]
+		outflows = [{"qty": 0.3, "posting_datetime": "2026-12-02 10:00:00"}]
+		res = fifo_allocate(sends, outflows)
+		self.assertEqual([r["qty"] for r in res["A"]], [0.1])
+		self.assertEqual([r["qty"] for r in res["B"]], [0.2])
+		more = fifo_allocate(sends, outflows + [{"qty": 0.5, "posting_datetime": "2026-12-03 10:00:00"}])
+		self.assertEqual(len(more["A"]), 1)
+		self.assertEqual(len(more["B"]), 1)
+
 
 class IntegrationTestTransferTrackerUtils(IntegrationTestCase):
 	def test_flower_groups(self):

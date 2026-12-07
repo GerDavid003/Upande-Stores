@@ -75,12 +75,12 @@ def fifo_allocate(sends, outflows):
 	Both lists must be chronologically sorted. An outflow is only allocated to
 	sends posted at or before it; unallocatable quantity is dropped.
 	"""
-	remaining = [flt(s["qty"]) for s in sends]
+	remaining = [flt(s["qty"], 6) for s in sends]
 	send_times = [get_datetime(s["posting_datetime"]) for s in sends]
 	result = {}
 
 	for outflow in outflows:
-		left = flt(outflow["qty"])
+		left = flt(outflow["qty"], 6)
 		out_time = get_datetime(outflow["posting_datetime"])
 		for i, send in enumerate(sends):
 			if left <= 0:
@@ -88,8 +88,8 @@ def fifo_allocate(sends, outflows):
 			if remaining[i] <= 0 or send_times[i] > out_time:
 				continue
 			take = min(left, remaining[i])
-			remaining[i] -= take
-			left -= take
+			remaining[i] = flt(remaining[i] - take, 6)
+			left = flt(left - take, 6)
 			result.setdefault(send["name"], []).append({**outflow, "qty": take})
 
 	return result

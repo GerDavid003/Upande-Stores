@@ -8,6 +8,7 @@ from upande_stores.tests.transfer_tracker_fixtures import (
 	STORE_A,
 	STORE_B,
 	TRUCK,
+	_entry,
 	make_store_item,
 	receive_stock,
 	transfer,
@@ -161,3 +162,76 @@ class TestMaterialTransferTransitTracker(IntegrationTestCase):
 		self.assertEqual(row["balance"], 6)
 		self.assertEqual(row["valuation_rate"], 2.5)
 		self.assertEqual(row["value_in_transit"], 15)
+
+	def make_plain_item(self):
+		item = make_store_item()
+		receive_stock(item, STORE_A, 1000, posting_date=add_days(today(), -60))
+		return item
+
+	def test_fifo_two_sends_one_receipt(self):
+		item = self.make_plain_item()
+		transfer(item, STORE_A, TRUCK, 10, posting_date=add_days(today(), -5))
+		transfer(item, STORE_A, TRUCK, 5, posting_date=add_days(today(), -4))
+		transfer(item, TRUCK, STORE_B, 12, posting_date=add_days(today(), -2))
+		rows = sorted(self.rows_for(item), key=lambda r: r["posting_date"])
+		self.assertEqual(len(rows), 2)
+		first, second = rows
+		self.assertEqual(first["qty_received"], 10)
+		self.assertEqual(first["status"], "Fully Received")
+		self.assertEqual(second["qty_received"], 2)
+		self.assertEqual(second["balance"], 3)
+		self.assertEqual(second["status"], "Partially Received")
+		for row in rows:
+			self.assertEqual(row["link_type"], "Matched (no link)")
+			self.assertEqual(row["qty_draft"], 0)
+		self.assertEqual(second["target_warehouses"], STORE_B)
+		self.assertEqual(second["receipt_count"], 1)
+
+	def test_older_send_consumed_first(self):
+		item = self.make_plain_item()
+		transfer(item, STORE_A, TRUCK, 6, posting_date=add_days(today(), -40))
+		transfer(item, STORE_A, TRUCK, 4, posting_date=add_days(today(), -5))
+		transfer(item, TRUCK, STORE_B, 6, posting_date=add_days(today(), -3))
+		rows = self.rows_for(item, from_date=add_days(today(), -10))
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0]["qty_sent"], 4)
+		self.assertEqual(rows[0]["qty_received"], 0)
+		self.assertEqual(rows[0]["balance"], 4)
+
+	def test_material_issue_closes(self):
+		item = self.make_plain_item()
+		transfer(item, STORE_A, TRUCK, 5, posting_date=add_days(today(), -5))
+		issue = _entry("Material Issue", item, 5, TRUCK, None, posting_date=add_days(today(), -2))
+		issue.insert(ignore_permissions=True)
+		issue.submit()
+		row = self.rows_for(item)[0]
+		self.assertEqual(row["qty_sold_issued"], 5)
+		self.assertEqual(row["qty_received"], 0)
+		self.assertEqual(row["status"], "Closed – Sold/Issued from Transit")
+
+	def test_linked_receipt_not_double_counted(self):
+		item, send = self.make_send(10)
+		receive(send, 10)
+		transfer(item, STORE_A, TRUCK, 3)
+		rows = self.rows_for(item)
+		linked = [r for r in rows if r["link_type"] == "Linked"]
+		matched = [r for r in rows if r["link_type"] == "Matched (no link)"]
+		self.assertEqual(len(linked), 1)
+		self.assertEqual(linked[0]["status"], "Fully Received")
+		self.assertEqual(len(matched), 1)
+		self.assertEqual(matched[0]["qty_received"], 0)
+		self.assertEqual(matched[0]["balance"], 3)
+
+	def test_cancelled_send_ignored(self):
+		item = self.make_plain_item()
+		send = transfer(item, STORE_A, TRUCK, 5)
+		send.cancel()
+		self.assertEqual(self.rows_for(item), [])
+
+	def test_link_type_filter(self):
+		item, send = self.make_send(10)
+		transfer(item, STORE_A, TRUCK, 3)
+		self.assertEqual({r["link_type"] for r in self.rows_for(item, link_type="Linked")}, {"Linked"})
+		self.assertEqual(
+			{r["link_type"] for r in self.rows_for(item, link_type="Matched (no link)")}, {"Matched (no link)"}
+		)
