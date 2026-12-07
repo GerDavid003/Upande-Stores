@@ -252,15 +252,16 @@ def _fifo_match(company, pairs, transit_whs):
 		elif flt(sle.actual_qty) < 0:
 			if sle.ste_detail and sle.outgoing_stock_entry:
 				continue  # linked receipt
+			is_receipt = is_transfer and sle.t_warehouse not in transit_set
 			outflows_by_key.setdefault(key, []).append(
 				{
 					"qty": -flt(sle.actual_qty),
 					"posting_datetime": sle.posting_datetime,
-					"kind": RECEIPT if is_transfer else SOLD_ISSUED,
+					"kind": RECEIPT if is_receipt else SOLD_ISSUED,
 					"voucher_type": sle.voucher_type,
 					"voucher_no": sle.voucher_no,
 					"posting_date": sle.posting_date,
-					"t_warehouse": (sle.t_warehouse if is_transfer else None),
+					"t_warehouse": (sle.t_warehouse if is_receipt else None),
 					"owner": sle.entry_owner,
 				}
 			)
@@ -356,8 +357,8 @@ def get_unlinked_rows(filters, flower_groups, transit_whs):
 	for send in sends:
 		allocs = allocations.get(send.ste_detail, [])
 		receipts = [a for a in allocs if a["kind"] == RECEIPT]
-		received = sum(a["qty"] for a in receipts)
-		sold_issued = sum(a["qty"] for a in allocs if a["kind"] == SOLD_ISSUED)
+		received = flt(sum(a["qty"] for a in receipts), 6)
+		sold_issued = flt(sum(a["qty"] for a in allocs if a["kind"] == SOLD_ISSUED), 6)
 		targets = sorted({a["t_warehouse"] for a in receipts if a["t_warehouse"]})
 		last_date = max((getdate(a["posting_date"]) for a in allocs), default=None)
 		send.update(

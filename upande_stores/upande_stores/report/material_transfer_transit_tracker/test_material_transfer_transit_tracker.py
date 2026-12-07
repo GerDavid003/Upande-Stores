@@ -235,3 +235,13 @@ class TestMaterialTransferTransitTracker(IntegrationTestCase):
 		self.assertEqual(
 			{r["link_type"] for r in self.rows_for(item, link_type="Matched (no link)")}, {"Matched (no link)"}
 		)
+
+	def test_transit_to_transit_is_sold_issued(self):
+		item = self.make_plain_item()
+		transfer(item, STORE_A, TRUCK, 5, posting_date=add_days(today(), -5))
+		transfer(item, TRUCK, "Goods In Transit - KR", 5, posting_date=add_days(today(), -2))
+		rows = self.rows_for(item)
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0]["qty_received"], 0)
+		self.assertEqual(rows[0]["qty_sold_issued"], 5)
+		self.assertEqual(rows[0]["target_warehouses"], "")
