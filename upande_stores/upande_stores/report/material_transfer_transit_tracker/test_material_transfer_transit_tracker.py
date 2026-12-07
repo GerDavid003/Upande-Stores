@@ -27,7 +27,6 @@ def run(**extra):
 def receive(send, qty, line_idx=0, uom=None, posting_date=None, submit=True):
 	"""Create a receipt (End Transit entry) for one line of `send` with `qty` in the line UOM."""
 	se = make_stock_in_entry(send.name)
-	line = se.items[line_idx]
 	keep = [i for i in se.items if i.ste_detail == send.items[line_idx].name]
 	se.items = keep
 	for row in se.items:
@@ -79,6 +78,7 @@ class TestMaterialTransferTransitTracker(IntegrationTestCase):
 		row = self.rows_for(item)[0]
 		self.assertEqual(row["qty_received"], 4)
 		self.assertEqual(row["qty_draft"], 3)
+		self.assertEqual(row["balance"], 6)
 		self.assertEqual(row["status"], "Partially Received (Draft Receipt Pending)")
 
 	def test_cancelled_receipt_ignored(self):
@@ -119,3 +119,45 @@ class TestMaterialTransferTransitTracker(IntegrationTestCase):
 		row = self.rows_for(item)[0]
 		self.assertEqual(row["days_in_transit"], 3)
 		self.assertEqual(row["ageing"], "3-7")
+
+	def test_outstanding_only_drops_from_date(self):
+		old = add_days(today(), -60)
+		item1 = make_store_item()
+		receive_stock(item1, STORE_A, 100, posting_date=add_days(old, -1))
+		open_send = transfer(item1, STORE_A, TRUCK, 10, add_to_transit=1, posting_date=old)
+		item2 = make_store_item()
+		receive_stock(item2, STORE_A, 100, posting_date=add_days(old, -1))
+		done_send = transfer(item2, STORE_A, TRUCK, 10, add_to_transit=1, posting_date=old)
+		receive(done_send, 10, posting_date=old)
+		self.assertEqual(self.rows_for(item1), [])
+		self.assertEqual(len(self.rows_for(item1, outstanding_only=1)), 1)
+		self.assertEqual(self.rows_for(item2, outstanding_only=1), [])
+
+	def test_status_filter_matches_draft_suffix(self):
+		item, send = self.make_send(10)
+		receive(send, 4)
+		receive(send, 3, submit=False)
+		rows = self.rows_for(item, status="Partially Received")
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0]["status"], "Partially Received (Draft Receipt Pending)")
+		self.assertEqual(self.rows_for(item, status="Fully Received"), [])
+
+	def test_ageing_and_target_filters(self):
+		item = make_store_item()
+		receive_stock(item, STORE_A, 100, posting_date=add_days(today(), -21))
+		send = transfer(item, STORE_A, TRUCK, 10, add_to_transit=1, posting_date=add_days(today(), -20))
+		receive(send, 4)
+		self.assertEqual(len(self.rows_for(item, ageing="15+")), 1)
+		self.assertEqual(self.rows_for(item, ageing="0-2"), [])
+		self.assertEqual(len(self.rows_for(item, target_warehouse=STORE_B)), 1)
+		self.assertEqual(self.rows_for(item, target_warehouse=STORE_A), [])
+
+	def test_value_in_transit(self):
+		item, send = self.make_send(10)
+		receive(send, 4)
+		# fixture lines carry a zero rate; set one so the product is meaningful
+		frappe.db.set_value("Stock Entry Detail", send.items[0].name, "valuation_rate", 2.5)
+		row = self.rows_for(item)[0]
+		self.assertEqual(row["balance"], 6)
+		self.assertEqual(row["valuation_rate"], 2.5)
+		self.assertEqual(row["value_in_transit"], 15)
