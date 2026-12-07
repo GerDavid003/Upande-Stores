@@ -109,3 +109,23 @@ def transfer(
 	if submit:
 		se.submit()
 	return se
+
+
+def transfer_two_lines(item_code, s_wh, t_wh, qty1, qty2, add_to_transit=1, posting_date=None):
+	"""Submit one Material Transfer entry with two lines of the same item."""
+	se = _entry(
+		"Material Transfer",
+		item_code,
+		qty1,
+		s_wh,
+		t_wh,
+		posting_date=posting_date,
+		add_to_transit=add_to_transit,
+	)
+	second = se.items[0].as_dict()
+	second.pop("name", None)
+	second["qty"] = qty2
+	se.append("items", second)
+	se.insert(ignore_permissions=True)
+	se.submit()
+	return se

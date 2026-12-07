@@ -1,0 +1,254 @@
+import frappe
+from frappe import _
+from frappe.utils import cint, flt, getdate, today
+
+from upande_stores.upande_stores.report.transfer_tracker_utils import (
+	get_ageing_bucket,
+	get_days_in_transit,
+	get_flower_item_groups,
+	get_status,
+	get_transit_warehouses,
+	to_row_uom,
+)
+
+LINKED = "Linked"
+MATCHED = "Matched (no link)"
+DRAFT_SUFFIX = " (Draft Receipt Pending)"
+
+
+def execute(filters=None):
+	filters = frappe._dict(filters or {})
+	if not (filters.company and filters.from_date and filters.to_date):
+		frappe.throw(_("Company, From Date and To Date are required"))
+
+	flower_groups = get_flower_item_groups()
+	transit_whs = get_transit_warehouses(filters.company)
+
+	rows = []
+	if filters.get("link_type") in (None, "", LINKED):
+		rows.extend(get_linked_rows(filters, flower_groups, transit_whs))
+
+	return get_columns(), finalize_rows(rows, filters=filters)
+
+
+def get_columns():
+	return [
+		{"label": _("Outgoing Entry"), "fieldname": "outgoing_entry", "fieldtype": "Link", "options": "Stock Entry", "width": 150},
+		{"label": _("Posting Date"), "fieldname": "posting_date", "fieldtype": "Date", "width": 100},
+		{"label": _("Stock Entry Type"), "fieldname": "stock_entry_type", "fieldtype": "Link", "options": "Stock Entry Type", "width": 140},
+		{"label": _("Link Type"), "fieldname": "link_type", "fieldtype": "Data", "width": 120},
+		{"label": _("Status"), "fieldname": "status", "fieldtype": "Data", "width": 190},
+		{"label": _("Days in Transit"), "fieldname": "days_in_transit", "fieldtype": "Int", "width": 90},
+		{"label": _("Ageing"), "fieldname": "ageing", "fieldtype": "Data", "width": 70},
+		{"label": _("Item Code"), "fieldname": "item_code", "fieldtype": "Link", "options": "Item", "width": 130},
+		{"label": _("Item Name"), "fieldname": "item_name", "fieldtype": "Data", "width": 180},
+		{"label": _("Item Group"), "fieldname": "item_group", "fieldtype": "Link", "options": "Item Group", "width": 130},
+		{"label": _("UOM"), "fieldname": "uom", "fieldtype": "Link", "options": "UOM", "width": 80},
+		{"label": _("Qty Sent (UOM)"), "fieldname": "qty_sent_uom", "fieldtype": "Float", "width": 100},
+		{"label": _("Qty Received (UOM)"), "fieldname": "qty_received_uom", "fieldtype": "Float", "width": 110},
+		{"label": _("Balance (UOM)"), "fieldname": "balance_uom", "fieldtype": "Float", "width": 100},
+		{"label": _("Conversion Factor"), "fieldname": "conversion_factor", "fieldtype": "Float", "width": 100},
+		{"label": _("Stock UOM"), "fieldname": "stock_uom", "fieldtype": "Link", "options": "UOM", "width": 80},
+		{"label": _("Qty Sent"), "fieldname": "qty_sent", "fieldtype": "Float", "width": 90},
+		{"label": _("Qty Received"), "fieldname": "qty_received", "fieldtype": "Float", "width": 90},
+		{"label": _("Qty in Draft Receipts"), "fieldname": "qty_draft", "fieldtype": "Float", "width": 110},
+		{"label": _("Qty Sold / Issued from Transit"), "fieldname": "qty_sold_issued", "fieldtype": "Float", "width": 130},
+		{"label": _("Balance"), "fieldname": "balance", "fieldtype": "Float", "width": 90},
+		{"label": _("Valuation Rate"), "fieldname": "valuation_rate", "fieldtype": "Currency", "width": 110},
+		{"label": _("Value in Transit"), "fieldname": "value_in_transit", "fieldtype": "Currency", "width": 120},
+		{"label": _("Source Warehouse"), "fieldname": "source_warehouse", "fieldtype": "Link", "options": "Warehouse", "width": 170},
+		{"label": _("Transit Warehouse"), "fieldname": "transit_warehouse", "fieldtype": "Link", "options": "Warehouse", "width": 170},
+		{"label": _("Target Warehouse(s)"), "fieldname": "target_warehouses", "fieldtype": "Data", "width": 180},
+		{"label": _("Receipts"), "fieldname": "receipt_count", "fieldtype": "Int", "width": 80},
+		{"label": _("Last Receipt Date"), "fieldname": "last_receipt_date", "fieldtype": "Date", "width": 110},
+		{"label": _("Farm"), "fieldname": "farm", "fieldtype": "Link", "options": "Farm", "width": 120},
+		{"label": _("Business Unit"), "fieldname": "business_unit", "fieldtype": "Link", "options": "Business Unit", "width": 120},
+		{"label": _("Company"), "fieldname": "company", "fieldtype": "Link", "options": "Company", "width": 130},
+		{"label": _("Sent By"), "fieldname": "sent_by", "fieldtype": "Link", "options": "User", "width": 160},
+		{"label": _("Outgoing Line"), "fieldname": "ste_detail", "fieldtype": "Data", "hidden": 1, "width": 0},
+	]
+
+
+def get_linked_rows(filters, flower_groups, transit_whs):
+	"""One row per line of a submitted Add-to-Transit outgoing entry, receipts aggregated by ste_detail."""
+	if not transit_whs:
+		return []
+
+	outstanding_only = cint(filters.get("outstanding_only"))
+	values = {
+		"company": filters.company,
+		"to_date": filters.to_date,
+		"flower_groups": tuple(flower_groups) or ("",),
+		"transit": tuple(transit_whs),
+	}
+	conditions = []
+
+	if outstanding_only:
+		# Older sends may still carry a balance, so the From Date bound is dropped.
+		conditions.append("se.per_transferred < 100")
+	else:
+		values["from_date"] = filters.from_date
+		conditions.append("se.posting_date >= %(from_date)s")
+
+	for key, clause in (
+		("source_warehouse", "d.s_warehouse = %(source_warehouse)s"),
+		("transit_warehouse", "d.t_warehouse = %(transit_warehouse)s"),
+		("item_code", "d.item_code = %(item_code)s"),
+		("item_group", "i.item_group = %(item_group)s"),
+		("farm", "COALESCE(NULLIF(d.farm, ''), se.farm) = %(farm)s"),
+		("business_unit", "COALESCE(NULLIF(d.business_unit, ''), se.business_unit) = %(business_unit)s"),
+	):
+		if filters.get(key):
+			values[key] = filters[key]
+			conditions.append(clause)
+
+	where_extra = "".join(f" AND {c}" for c in conditions)
+
+	sends = frappe.db.sql(
+		f"""
+		SELECT
+			se.name AS outgoing_entry,
+			d.name AS ste_detail,
+			se.posting_date,
+			se.stock_entry_type,
+			d.item_code,
+			d.item_name,
+			i.item_group,
+			d.uom,
+			d.conversion_factor,
+			d.stock_uom,
+			d.transfer_qty AS qty_sent,
+			d.valuation_rate,
+			d.s_warehouse AS source_warehouse,
+			d.t_warehouse AS transit_warehouse,
+			COALESCE(NULLIF(d.farm, ''), se.farm) AS farm,
+			COALESCE(NULLIF(d.business_unit, ''), se.business_unit) AS business_unit,
+			se.company,
+			se.owner AS sent_by
+		FROM `tabStock Entry` se
+		INNER JOIN `tabStock Entry Detail` d ON d.parent = se.name
+		INNER JOIN `tabItem` i ON i.name = d.item_code
+		WHERE se.docstatus = 1
+			AND se.company = %(company)s
+			AND se.purpose = 'Material Transfer'
+			AND se.add_to_transit = 1
+			AND se.posting_date <= %(to_date)s
+			AND d.t_warehouse IN %(transit)s
+			AND i.item_group NOT IN %(flower_groups)s
+			{where_extra}
+		ORDER BY se.posting_date DESC, se.name, d.idx
+		""",
+		values,
+		as_dict=True,
+	)
+
+	receipts_by_line = {}
+	for receipt in get_receipt_lines_linked([s.ste_detail for s in sends]):
+		receipts_by_line.setdefault(receipt.ste_detail, []).append(receipt)
+
+	for send in sends:
+		received = draft = 0
+		entries, targets, last_date = set(), [], None
+		for receipt in receipts_by_line.get(send.ste_detail, []):
+			entries.add(receipt.receipt_entry)
+			if receipt.docstatus == 1:
+				received += flt(receipt.transfer_qty)
+				if receipt.t_warehouse and receipt.t_warehouse not in targets:
+					targets.append(receipt.t_warehouse)
+				if not last_date or getdate(receipt.posting_date) > last_date:
+					last_date = getdate(receipt.posting_date)
+			else:
+				draft += flt(receipt.transfer_qty)
+		send.update(
+			link_type=LINKED,
+			qty_received=received,
+			qty_draft=draft,
+			qty_sold_issued=0,
+			receipt_count=len(entries),
+			last_receipt_date=last_date,
+			target_warehouses=", ".join(sorted(targets)),
+		)
+
+	return sends
+
+
+def get_receipt_lines_linked(ste_details):
+	"""Receipt lines (draft or submitted) linked via ste_detail to the given outgoing lines."""
+	if not ste_details:
+		return []
+	return frappe.db.sql(
+		"""
+		SELECT
+			r.ste_detail,
+			rse.name AS receipt_entry,
+			rse.posting_date,
+			rse.docstatus,
+			r.transfer_qty,
+			r.t_warehouse,
+			rse.owner
+		FROM `tabStock Entry Detail` r
+		INNER JOIN `tabStock Entry` rse ON rse.name = r.parent
+		WHERE r.ste_detail IN %(ste_details)s
+			AND IFNULL(rse.outgoing_stock_entry, '') != ''
+			AND rse.docstatus IN (0, 1)
+		ORDER BY rse.posting_date, rse.creation
+		""",
+		{"ste_details": tuple(ste_details)},
+		as_dict=True,
+	)
+
+
+def _as_list(value):
+	if not value:
+		return []
+	if isinstance(value, str):
+		return [v.strip() for v in value.replace("\n", ",").split(",") if v.strip()]
+	return list(value)
+
+
+def finalize_rows(rows, as_of=None, filters=None):
+	"""Add status, days, ageing, row-UOM quantities and value; apply Status/Ageing/Outstanding filters."""
+	filters = frappe._dict(filters or {})
+	as_of = as_of or today()
+	statuses = _as_list(filters.get("status"))
+	ageing = filters.get("ageing")
+	outstanding_only = cint(filters.get("outstanding_only"))
+	target = filters.get("target_warehouse")
+
+	result = []
+	for row in rows:
+		sent = flt(row["qty_sent"])
+		received = flt(row.get("qty_received"))
+		sold_issued = flt(row.get("qty_sold_issued"))
+		draft = flt(row.get("qty_draft"))
+
+		balance = max(sent - received - sold_issued, 0)
+		if balance <= 0:
+			draft_for_status = 0
+		else:
+			draft_for_status = draft
+
+		row["balance"] = balance
+		row["status"] = get_status(sent, received, sold_issued, draft_for_status)
+		row["days_in_transit"] = get_days_in_transit(
+			row["posting_date"], balance, row.get("last_receipt_date"), as_of
+		)
+		row["ageing"] = get_ageing_bucket(row["days_in_transit"])
+
+		factor = row.get("conversion_factor")
+		row["qty_sent_uom"] = to_row_uom(sent, factor)
+		row["qty_received_uom"] = to_row_uom(received, factor)
+		row["balance_uom"] = to_row_uom(balance, factor)
+		row["value_in_transit"] = balance * flt(row.get("valuation_rate"))
+
+		if outstanding_only and balance <= 0:
+			continue
+		if statuses and row["status"].removesuffix(DRAFT_SUFFIX) not in statuses:
+			continue
+		if ageing and row["ageing"] != ageing:
+			continue
+		if target and target not in _as_list(row.get("target_warehouses")):
+			continue
+		result.append(row)
+
+	return result

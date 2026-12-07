@@ -1,0 +1,121 @@
+import frappe
+from erpnext.stock.doctype.stock_entry.stock_entry import make_stock_in_entry
+from frappe.tests import IntegrationTestCase
+from frappe.utils import add_days, today
+
+from upande_stores.tests.transfer_tracker_fixtures import (
+	COMPANY,
+	STORE_A,
+	STORE_B,
+	TRUCK,
+	make_store_item,
+	receive_stock,
+	transfer,
+	transfer_two_lines,
+)
+from upande_stores.upande_stores.report.material_transfer_transit_tracker.material_transfer_transit_tracker import (
+	execute,
+)
+
+
+def run(**extra):
+	filters = {"company": COMPANY, "from_date": add_days(today(), -30), "to_date": today()}
+	filters.update(extra)
+	return execute(filters)[1]
+
+
+def receive(send, qty, line_idx=0, uom=None, posting_date=None, submit=True):
+	"""Create a receipt (End Transit entry) for one line of `send` with `qty` in the line UOM."""
+	se = make_stock_in_entry(send.name)
+	line = se.items[line_idx]
+	keep = [i for i in se.items if i.ste_detail == send.items[line_idx].name]
+	se.items = keep
+	for row in se.items:
+		row.t_warehouse = STORE_B
+		if uom:
+			row.uom = uom
+			row.conversion_factor = frappe.db.get_value(
+				"UOM Conversion Detail", {"parent": row.item_code, "uom": uom}, "conversion_factor"
+			)
+		row.qty = qty
+		row.transfer_qty = 0
+	if posting_date:
+		se.set_posting_time = 1
+		se.posting_date = posting_date
+	se.insert(ignore_permissions=True)
+	if submit:
+		se.submit()
+	return se
+
+
+class TestMaterialTransferTransitTracker(IntegrationTestCase):
+	def rows_for(self, item_code, **extra):
+		return [r for r in run(**extra) if r.get("item_code") == item_code]
+
+	def make_send(self, qty=10, **kwargs):
+		item = make_store_item(**kwargs)
+		receive_stock(item, STORE_A, 1000)
+		send = transfer(item, STORE_A, TRUCK, qty, add_to_transit=1)
+		return item, send
+
+	def test_two_partial_receipts_one_row(self):
+		item, send = self.make_send(10)
+		receive(send, 4)
+		receive(send, 3)
+		rows = self.rows_for(item)
+		self.assertEqual(len(rows), 1)
+		row = rows[0]
+		self.assertEqual(row["qty_received"], 7)
+		self.assertEqual(row["balance"], 3)
+		self.assertEqual(row["status"], "Partially Received")
+		self.assertEqual(row["receipt_count"], 2)
+		self.assertEqual(row["link_type"], "Linked")
+		self.assertEqual(row["target_warehouses"], STORE_B)
+
+	def test_draft_receipt_pending(self):
+		item, send = self.make_send(10)
+		receive(send, 4)
+		receive(send, 3, submit=False)
+		row = self.rows_for(item)[0]
+		self.assertEqual(row["qty_received"], 4)
+		self.assertEqual(row["qty_draft"], 3)
+		self.assertEqual(row["status"], "Partially Received (Draft Receipt Pending)")
+
+	def test_cancelled_receipt_ignored(self):
+		item, send = self.make_send(10)
+		receipt = receive(send, 10)
+		receipt.cancel()
+		row = self.rows_for(item)[0]
+		self.assertEqual(row["qty_received"], 0)
+		self.assertEqual(row["status"], "Not Received")
+
+	def test_uom_mismatch(self):
+		item = make_store_item(stock_uom="Kg", uom_conversions={"Nos": 0.25})
+		receive_stock(item, STORE_A, 1000)
+		send = transfer(item, STORE_A, TRUCK, 96, uom="Nos", add_to_transit=1)
+		receive(send, 12, uom="Kg")
+		row = self.rows_for(item)[0]
+		self.assertEqual(row["qty_sent"], 24)
+		self.assertEqual(row["qty_received"], 12)
+		self.assertEqual(row["qty_received_uom"], 48)
+		self.assertEqual(row["balance_uom"], 48)
+		self.assertEqual(row["uom"], "Nos")
+
+	def test_same_item_two_lines(self):
+		item = make_store_item()
+		receive_stock(item, STORE_A, 1000)
+		send = transfer_two_lines(item, STORE_A, TRUCK, 6, 4)
+		receive(send, 6, line_idx=0)
+		rows = sorted(self.rows_for(item), key=lambda r: r["qty_sent"], reverse=True)
+		self.assertEqual(len(rows), 2)
+		self.assertEqual(rows[0]["status"], "Fully Received")
+		self.assertEqual(rows[1]["status"], "Not Received")
+
+	def test_days_frozen_when_received(self):
+		item = make_store_item()
+		receive_stock(item, STORE_A, 1000, posting_date=add_days(today(), -11))
+		send = transfer(item, STORE_A, TRUCK, 10, add_to_transit=1, posting_date=add_days(today(), -10))
+		receive(send, 10, posting_date=add_days(today(), -7))
+		row = self.rows_for(item)[0]
+		self.assertEqual(row["days_in_transit"], 3)
+		self.assertEqual(row["ageing"], "3-7")
