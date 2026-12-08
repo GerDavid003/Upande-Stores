@@ -75,17 +75,75 @@ def get_columns():
 	]
 
 
+def get_transit_pairs(transit_whs, flower_groups):
+	"""(transit warehouse, item) pairs that have ever held stock, excluding flower items."""
+	pairs = frappe.db.sql(
+		"""
+		SELECT b.warehouse, b.item_code
+		FROM `tabBin` b
+		INNER JOIN `tabItem` i ON i.name = b.item_code
+		WHERE b.warehouse IN %(transit)s
+			AND i.item_group NOT IN %(flower_groups)s
+		""",
+		{"transit": tuple(transit_whs), "flower_groups": tuple(flower_groups) or ("",)},
+	)
+	return [tuple(p) for p in pairs]
+
+
+def get_linked_send_lines(company, pairs, from_date, to_date):
+	"""Stock Entry line names that put stock into a transit pair, found via the indexed SLE."""
+	if not pairs:
+		return []
+	values = {
+		"items": tuple(sorted({item for _wh, item in pairs})),
+		"warehouses": tuple(sorted({wh for wh, _item in pairs})),
+		"company": company,
+		"to_date": to_date,
+	}
+	date_clause = ""
+	if from_date:
+		values["from_date"] = from_date
+		date_clause = "AND sle.posting_date >= %(from_date)s"
+	rows = frappe.db.sql(
+		f"""
+		SELECT sle.warehouse, sle.item_code, sle.voucher_detail_no
+		FROM `tabStock Ledger Entry` sle
+		WHERE sle.item_code IN %(items)s
+			AND sle.warehouse IN %(warehouses)s
+			AND sle.company = %(company)s
+			AND sle.is_cancelled = 0
+			AND sle.actual_qty > 0
+			AND sle.voucher_type = 'Stock Entry'
+			AND sle.posting_date <= %(to_date)s
+			{date_clause}
+		""",
+		values,
+	)
+	wanted = set(pairs)
+	return list({name for wh, item, name in rows if name and (wh, item) in wanted})
+
+
 def get_linked_rows(filters, flower_groups, transit_whs):
 	"""One row per line of a submitted Add-to-Transit outgoing entry, receipts aggregated by ste_detail."""
 	if not transit_whs:
 		return []
 
 	outstanding_only = cint(filters.get("outstanding_only"))
+	candidates = get_linked_send_lines(
+		filters.company,
+		get_transit_pairs(transit_whs, flower_groups),
+		None if outstanding_only else filters.from_date,
+		filters.to_date,
+	)
+	if not candidates:
+		return []
+
 	values = {
 		"company": filters.company,
 		"to_date": filters.to_date,
 		"flower_groups": tuple(flower_groups) or ("",),
 		"transit": tuple(transit_whs),
+		"names": tuple(candidates),
 	}
 	conditions = []
 
@@ -132,10 +190,11 @@ def get_linked_rows(filters, flower_groups, transit_whs):
 			COALESCE(NULLIF(d.business_unit, ''), se.business_unit) AS business_unit,
 			se.company,
 			se.owner AS sent_by
-		FROM `tabStock Entry` se
-		INNER JOIN `tabStock Entry Detail` d ON d.parent = se.name
+		FROM `tabStock Entry Detail` d
+		INNER JOIN `tabStock Entry` se ON se.name = d.parent
 		INNER JOIN `tabItem` i ON i.name = d.item_code
-		WHERE se.docstatus = 1
+		WHERE d.name IN %(names)s
+			AND se.docstatus = 1
 			AND se.company = %(company)s
 			AND se.purpose = 'Material Transfer'
 			AND se.add_to_transit = 1
@@ -277,17 +336,7 @@ def get_unlinked_rows(filters, flower_groups, transit_whs):
 	if not transit_whs:
 		return []
 
-	pairs = frappe.db.sql(
-		"""
-		SELECT b.warehouse, b.item_code
-		FROM `tabBin` b
-		INNER JOIN `tabItem` i ON i.name = b.item_code
-		WHERE b.warehouse IN %(transit)s
-			AND i.item_group NOT IN %(flower_groups)s
-		""",
-		{"transit": tuple(transit_whs), "flower_groups": tuple(flower_groups) or ("",)},
-	)
-	pairs = [tuple(p) for p in pairs]
+	pairs = get_transit_pairs(transit_whs, flower_groups)
 	allocations, send_info = _fifo_match(filters.company, pairs, transit_whs)
 	if not send_info:
 		return []
