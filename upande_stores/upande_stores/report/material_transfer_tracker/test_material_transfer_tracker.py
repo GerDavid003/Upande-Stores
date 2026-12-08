@@ -68,3 +68,20 @@ class TestMaterialTransferTracker(IntegrationTestCase):
 		rows = self.rows_for(item)
 		self.assertEqual(len(rows), 1)
 		self.assertEqual(rows[0]["farm"], farm)
+
+	def test_stock_entry_type_filter(self):
+		other = frappe.get_all(
+			"Stock Entry Type",
+			filters={"purpose": "Material Transfer", "name": ("!=", "Material Transfer")},
+			limit=1,
+			pluck="name",
+		)
+		if not other:
+			self.skipTest("No second Stock Entry Type with purpose Material Transfer.")
+		item = make_store_item()
+		receive_stock(item, STORE_A, 10)
+		transfer(item, STORE_A, STORE_B, 2, stock_entry_type=other[0])
+		self.assertEqual(self.rows_for(item), [])
+		rows = self.rows_for(item, stock_entry_type=other[0])
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0]["stock_entry_type"], other[0])

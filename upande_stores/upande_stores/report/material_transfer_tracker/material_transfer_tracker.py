@@ -45,6 +45,8 @@ def get_data(filters):
 
 	values = {
 		"company": filters.company,
+		# Always pin the type so the (stock_entry_type, docstatus, posting_date) index is used.
+		"stock_entry_type": filters.get("stock_entry_type") or "Material Transfer",
 		"from_date": filters.from_date,
 		"to_date": filters.to_date,
 		"flower_groups": tuple(get_flower_item_groups()) or ("",),
@@ -52,17 +54,13 @@ def get_data(filters):
 	}
 	conditions = []
 
-	if filters.get("include_drafts"):
-		conditions.append("se.docstatus IN (0, 1)")
-	else:
-		conditions.append("se.docstatus = 1")
+	docstatus_condition = "se.docstatus IN (0, 1)" if filters.get("include_drafts") else "se.docstatus = 1"
 
 	for key, clause in (
 		("source_warehouse", "d.s_warehouse = %(source_warehouse)s"),
 		("target_warehouse", "d.t_warehouse = %(target_warehouse)s"),
 		("item_code", "d.item_code = %(item_code)s"),
 		("item_group", "i.item_group = %(item_group)s"),
-		("stock_entry_type", "se.stock_entry_type = %(stock_entry_type)s"),
 		("material_request", "d.material_request = %(material_request)s"),
 		("farm", "COALESCE(NULLIF(d.farm, ''), se.farm) = %(farm)s"),
 		("business_unit", "COALESCE(NULLIF(d.business_unit, ''), se.business_unit) = %(business_unit)s"),
@@ -70,6 +68,8 @@ def get_data(filters):
 		if filters.get(key):
 			values[key] = filters[key]
 			conditions.append(clause)
+
+	extra_conditions = "".join(f"AND {c}\n\t\t\t" for c in conditions)
 
 	return frappe.db.sql(
 		f"""
@@ -100,15 +100,17 @@ def get_data(filters):
 		INNER JOIN `tabStock Entry Detail` d ON d.parent = se.name
 		INNER JOIN `tabItem` i ON i.name = d.item_code
 		LEFT JOIN `tabMaterial Request` mr ON mr.name = d.material_request
-		WHERE se.company = %(company)s
+		WHERE se.stock_entry_type = %(stock_entry_type)s
+			AND {docstatus_condition}
+			AND se.posting_date BETWEEN %(from_date)s AND %(to_date)s
+			AND se.company = %(company)s
 			AND se.purpose = 'Material Transfer'
 			AND se.add_to_transit = 0
 			AND IFNULL(se.outgoing_stock_entry, '') = ''
-			AND se.posting_date BETWEEN %(from_date)s AND %(to_date)s
 			AND i.item_group NOT IN %(flower_groups)s
 			AND IFNULL(d.s_warehouse, '') NOT IN %(transit)s
 			AND IFNULL(d.t_warehouse, '') NOT IN %(transit)s
-			AND {" AND ".join(conditions)}
+			{extra_conditions}
 		ORDER BY se.posting_date DESC, se.name, d.idx
 		""",
 		values,
