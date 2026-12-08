@@ -3,6 +3,7 @@ from frappe import _
 
 from upande_stores.upande_stores.report.transfer_tracker_utils import (
 	get_flower_item_groups,
+	get_item_group_with_descendants,
 	get_transit_warehouses,
 )
 
@@ -22,11 +23,11 @@ def get_columns():
 		{"label": _("Item Name"), "fieldname": "item_name", "fieldtype": "Data", "width": 180},
 		{"label": _("Item Group"), "fieldname": "item_group", "fieldtype": "Link", "options": "Item Group", "width": 130},
 		{"label": _("UOM"), "fieldname": "uom", "fieldtype": "Link", "options": "UOM", "width": 80},
-		{"label": _("Qty"), "fieldname": "qty", "fieldtype": "Float", "width": 90},
-		{"label": _("Conversion Factor"), "fieldname": "conversion_factor", "fieldtype": "Float", "width": 100},
+		{"label": _("Qty"), "fieldname": "qty", "disable_total": 1, "fieldtype": "Float", "width": 90},
+		{"label": _("Conversion Factor"), "fieldname": "conversion_factor", "disable_total": 1, "fieldtype": "Float", "width": 100},
 		{"label": _("Stock UOM"), "fieldname": "stock_uom", "fieldtype": "Link", "options": "UOM", "width": 80},
 		{"label": _("Stock Qty"), "fieldname": "stock_qty", "fieldtype": "Float", "width": 90},
-		{"label": _("Valuation Rate"), "fieldname": "valuation_rate", "fieldtype": "Currency", "width": 110},
+		{"label": _("Valuation Rate"), "fieldname": "valuation_rate", "disable_total": 1, "fieldtype": "Currency", "width": 110},
 		{"label": _("Amount"), "fieldname": "amount", "fieldtype": "Currency", "width": 110},
 		{"label": _("Source Warehouse"), "fieldname": "source_warehouse", "fieldtype": "Link", "options": "Warehouse", "width": 170},
 		{"label": _("Target Warehouse"), "fieldname": "target_warehouse", "fieldtype": "Link", "options": "Warehouse", "width": 170},
@@ -60,13 +61,15 @@ def get_data(filters):
 		("source_warehouse", "d.s_warehouse = %(source_warehouse)s"),
 		("target_warehouse", "d.t_warehouse = %(target_warehouse)s"),
 		("item_code", "d.item_code = %(item_code)s"),
-		("item_group", "i.item_group = %(item_group)s"),
+		("item_group", "i.item_group IN %(item_groups)s"),
 		("material_request", "d.material_request = %(material_request)s"),
 		("farm", "COALESCE(NULLIF(d.farm, ''), se.farm) = %(farm)s"),
 		("business_unit", "COALESCE(NULLIF(d.business_unit, ''), se.business_unit) = %(business_unit)s"),
 	):
 		if filters.get(key):
 			values[key] = filters[key]
+			if key == "item_group":
+				values["item_groups"] = tuple(get_item_group_with_descendants(filters[key])) or ("",)
 			conditions.append(clause)
 
 	extra_conditions = "".join(f"AND {c}\n\t\t\t" for c in conditions)

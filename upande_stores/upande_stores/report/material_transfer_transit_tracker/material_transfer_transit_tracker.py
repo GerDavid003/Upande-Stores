@@ -1,3 +1,5 @@
+# Note: Matched (no link) rows are allocated first-in-first-out per transit warehouse and item;
+# per-send pairing is an estimate, the per-truck balance is exact.
 import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, today
@@ -7,6 +9,7 @@ from upande_stores.upande_stores.report.transfer_tracker_utils import (
 	get_ageing_bucket,
 	get_days_in_transit,
 	get_flower_item_groups,
+	get_item_group_with_descendants,
 	get_status,
 	get_transit_warehouses,
 	to_row_uom,
@@ -44,28 +47,28 @@ def get_columns():
 		{"label": _("Stock Entry Type"), "fieldname": "stock_entry_type", "fieldtype": "Link", "options": "Stock Entry Type", "width": 140},
 		{"label": _("Link Type"), "fieldname": "link_type", "fieldtype": "Data", "width": 120},
 		{"label": _("Status"), "fieldname": "status", "fieldtype": "Data", "width": 190},
-		{"label": _("Days in Transit"), "fieldname": "days_in_transit", "fieldtype": "Int", "width": 90},
+		{"label": _("Days in Transit"), "fieldname": "days_in_transit", "disable_total": 1, "fieldtype": "Int", "width": 90},
 		{"label": _("Ageing"), "fieldname": "ageing", "fieldtype": "Data", "width": 70},
 		{"label": _("Item Code"), "fieldname": "item_code", "fieldtype": "Link", "options": "Item", "width": 130},
 		{"label": _("Item Name"), "fieldname": "item_name", "fieldtype": "Data", "width": 180},
 		{"label": _("Item Group"), "fieldname": "item_group", "fieldtype": "Link", "options": "Item Group", "width": 130},
 		{"label": _("UOM"), "fieldname": "uom", "fieldtype": "Link", "options": "UOM", "width": 80},
-		{"label": _("Qty Sent (UOM)"), "fieldname": "qty_sent_uom", "fieldtype": "Float", "width": 100},
-		{"label": _("Qty Received (UOM)"), "fieldname": "qty_received_uom", "fieldtype": "Float", "width": 110},
-		{"label": _("Balance (UOM)"), "fieldname": "balance_uom", "fieldtype": "Float", "width": 100},
-		{"label": _("Conversion Factor"), "fieldname": "conversion_factor", "fieldtype": "Float", "width": 100},
+		{"label": _("Qty Sent (UOM)"), "fieldname": "qty_sent_uom", "disable_total": 1, "fieldtype": "Float", "width": 100},
+		{"label": _("Qty Received (UOM)"), "fieldname": "qty_received_uom", "disable_total": 1, "fieldtype": "Float", "width": 110},
+		{"label": _("Balance (UOM)"), "fieldname": "balance_uom", "disable_total": 1, "fieldtype": "Float", "width": 100},
+		{"label": _("Conversion Factor"), "fieldname": "conversion_factor", "disable_total": 1, "fieldtype": "Float", "width": 100},
 		{"label": _("Stock UOM"), "fieldname": "stock_uom", "fieldtype": "Link", "options": "UOM", "width": 80},
 		{"label": _("Qty Sent"), "fieldname": "qty_sent", "fieldtype": "Float", "width": 90},
 		{"label": _("Qty Received"), "fieldname": "qty_received", "fieldtype": "Float", "width": 90},
 		{"label": _("Qty in Draft Receipts"), "fieldname": "qty_draft", "fieldtype": "Float", "width": 110},
 		{"label": _("Qty Sold / Issued from Transit"), "fieldname": "qty_sold_issued", "fieldtype": "Float", "width": 130},
 		{"label": _("Balance"), "fieldname": "balance", "fieldtype": "Float", "width": 90},
-		{"label": _("Valuation Rate"), "fieldname": "valuation_rate", "fieldtype": "Currency", "width": 110},
+		{"label": _("Valuation Rate"), "fieldname": "valuation_rate", "disable_total": 1, "fieldtype": "Currency", "width": 110},
 		{"label": _("Value in Transit"), "fieldname": "value_in_transit", "fieldtype": "Currency", "width": 120},
 		{"label": _("Source Warehouse"), "fieldname": "source_warehouse", "fieldtype": "Link", "options": "Warehouse", "width": 170},
 		{"label": _("Transit Warehouse"), "fieldname": "transit_warehouse", "fieldtype": "Link", "options": "Warehouse", "width": 170},
 		{"label": _("Target Warehouse(s)"), "fieldname": "target_warehouses", "fieldtype": "Data", "width": 180},
-		{"label": _("Receipts"), "fieldname": "receipt_count", "fieldtype": "Int", "width": 80},
+		{"label": _("Receipts"), "fieldname": "receipt_count", "disable_total": 1, "fieldtype": "Int", "width": 80},
 		{"label": _("Last Receipt Date"), "fieldname": "last_receipt_date", "fieldtype": "Date", "width": 110},
 		{"label": _("Farm"), "fieldname": "farm", "fieldtype": "Link", "options": "Farm", "width": 120},
 		{"label": _("Business Unit"), "fieldname": "business_unit", "fieldtype": "Link", "options": "Business Unit", "width": 120},
@@ -149,6 +152,8 @@ def get_linked_rows(filters, flower_groups, transit_whs):
 
 	if outstanding_only:
 		# Older sends may still carry a balance, so the From Date bound is dropped.
+		# Safe: ERPNext caps per-line transferred qty and blocks over-receipt, so a fully
+		# received header (100%) cannot hide a line that still has a balance.
 		conditions.append("se.per_transferred < 100")
 	else:
 		values["from_date"] = filters.from_date
@@ -158,12 +163,14 @@ def get_linked_rows(filters, flower_groups, transit_whs):
 		("source_warehouse", "d.s_warehouse = %(source_warehouse)s"),
 		("transit_warehouse", "d.t_warehouse = %(transit_warehouse)s"),
 		("item_code", "d.item_code = %(item_code)s"),
-		("item_group", "i.item_group = %(item_group)s"),
+		("item_group", "i.item_group IN %(item_groups)s"),
 		("farm", "COALESCE(NULLIF(d.farm, ''), se.farm) = %(farm)s"),
 		("business_unit", "COALESCE(NULLIF(d.business_unit, ''), se.business_unit) = %(business_unit)s"),
 	):
 		if filters.get(key):
 			values[key] = filters[key]
+			if key == "item_group":
+				values["item_groups"] = tuple(get_item_group_with_descendants(filters[key])) or ("",)
 			conditions.append(clause)
 
 	where_extra = "".join(f" AND {c}" for c in conditions)
@@ -361,12 +368,14 @@ def get_unlinked_rows(filters, flower_groups, transit_whs):
 		("source_warehouse", "d.s_warehouse = %(source_warehouse)s"),
 		("transit_warehouse", "d.t_warehouse = %(transit_warehouse)s"),
 		("item_code", "d.item_code = %(item_code)s"),
-		("item_group", "i.item_group = %(item_group)s"),
+		("item_group", "i.item_group IN %(item_groups)s"),
 		("farm", "COALESCE(NULLIF(d.farm, ''), se.farm) = %(farm)s"),
 		("business_unit", "COALESCE(NULLIF(d.business_unit, ''), se.business_unit) = %(business_unit)s"),
 	):
 		if filters.get(key):
 			values[key] = filters[key]
+			if key == "item_group":
+				values["item_groups"] = tuple(get_item_group_with_descendants(filters[key])) or ("",)
 			conditions.append(clause)
 	where_extra = "".join(f" AND {c}" for c in conditions)
 
@@ -509,6 +518,13 @@ def finalize_rows(rows, as_of=None, filters=None):
 def get_receipts(ste_detail, link_type):
 	"""Receipts (linked) or FIFO-matched outflows (unlinked) for one outgoing line."""
 	frappe.has_permission("Stock Entry", "read", throw=True)
+
+	parent = frappe.db.get_value(
+		"Stock Entry Detail", {"name": ste_detail, "parenttype": "Stock Entry"}, "parent"
+	)
+	if not parent:
+		return []
+	frappe.has_permission("Stock Entry", "read", doc=parent, throw=True)
 
 	if link_type == LINKED:
 		out = []

@@ -37,6 +37,14 @@ class TestMaterialTransferTracker(IntegrationTestCase):
 		self.assertEqual(rows[0]["stock_entry"], se.name)
 		self.assertEqual(rows[0]["status"], "Submitted")
 
+	def test_item_group_filter_includes_descendants(self):
+		item = make_store_item()
+		receive_stock(item, STORE_A, 10)
+		transfer(item, STORE_A, STORE_B, 1)
+		parent = frappe.db.get_value("Item Group", "Hardware Items", "parent_item_group")
+		self.assertEqual(len(self.rows_for(item, item_group="Hardware Items")), 1)
+		self.assertEqual(len(self.rows_for(item, item_group=parent)), 1)
+
 	def test_rose_item_excluded(self):
 		item = make_rose_item()
 		receive_stock(item, STORE_A, 10)

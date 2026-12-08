@@ -154,6 +154,17 @@ class TestMaterialTransferTransitTracker(IntegrationTestCase):
 		self.assertEqual(len(self.rows_for(item, target_warehouse=STORE_B)), 1)
 		self.assertEqual(self.rows_for(item, target_warehouse=STORE_A), [])
 
+	def test_item_group_filter_includes_descendants(self):
+		item, send = self.make_send(10)
+		parent = frappe.db.get_value("Item Group", "Hardware Items", "parent_item_group")
+		self.assertEqual(len(self.rows_for(item, item_group="Hardware Items")), 1)
+		rows = self.rows_for(item, item_group=parent)
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0]["link_type"], "Linked")
+
+	def test_get_receipts_unknown_line(self):
+		self.assertEqual(get_receipts("does-not-exist", "Linked"), [])
+
 	def test_value_in_transit(self):
 		item, send = self.make_send(10)
 		receive(send, 4)

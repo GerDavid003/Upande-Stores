@@ -22,6 +22,15 @@ def get_flower_item_groups():
 	return list(dict.fromkeys(groups))
 
 
+def get_item_group_with_descendants(item_group):
+	"""The given Item Group plus all of its descendants."""
+	if not item_group:
+		return []
+	groups = [item_group]
+	groups.extend(get_descendants_of("Item Group", item_group, ignore_permissions=True))
+	return list(dict.fromkeys(groups))
+
+
 def get_transit_warehouses(company=None):
 	filters = {"warehouse_type": "Transit"}
 	if company:
