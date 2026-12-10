@@ -18,7 +18,17 @@ def setup_custom_fields():
 		for df in fields:
 			df.setdefault("module", "Upande Stores")
 
-	create_custom_fields(custom_fields, update=True)
+	# Saving a custom field makes Frappe re-check every Connection on that doctype,
+	# including ones other apps or site customisations added (e.g. Stock Entry ->
+	# Employee PPE Assignment from upande_ppe). If that app isn't installed yet, the
+	# check fails and blocks this install. Migrate already skips the check; do the
+	# same here so upande_stores installs on its own, in any order.
+	in_fixtures = frappe.flags.in_fixtures
+	frappe.flags.in_fixtures = True
+	try:
+		create_custom_fields(custom_fields, update=True)
+	finally:
+		frappe.flags.in_fixtures = in_fixtures
 
 
 
