@@ -213,6 +213,45 @@ class IntegrationTestMaterialRequestPPEUnlink(IntegrationTestCase):
 		self.assertEqual(assignment.replacement_requested, 0)
 		self.assertFalse(assignment.replacement_material_request)
 
+	def test_removing_a_purchase_request_frees_the_assignment_for_a_new_one(self):
+		"""Purchase MRs from create_bulk_ppe_purchase_request don't set
+		custom_ppe_issuance, but the assignment still points at them through
+		replacement_purchase_request -- left set, that blocks the assignment
+		from ever getting another purchase request. unlink_ppe_replacement
+		runs on both on_cancel and on_trash; this goes through on_trash
+		(deleting the draft) because submitting needs a Business Unit that
+		belongs to _Test Company, which test sites don't reliably have."""
+		import json
+
+		from upande_stores.api.ppe import create_bulk_ppe_material_request, create_bulk_ppe_purchase_request
+
+		assignment = frappe.get_doc(
+			{
+				"doctype": "Employee PPE Assignment",
+				"employee": self.employee,
+				"item_code": make_ppe_item(),
+				"quantity": 1,
+				"company": "_Test Company",
+				"farm": self.farm,
+				"business_unit": self.business_unit,
+				"issue_date": "2026-01-01",
+				"lifespan_months": 6,
+				"status": "Inactive",
+				"last_inspection_status": "Lost",
+			}
+		).insert(ignore_permissions=True)
+		issue_mr = create_bulk_ppe_material_request(json.dumps([assignment.name]))
+		purchase_mr = frappe.get_doc(
+			"Material Request", create_bulk_ppe_purchase_request(json.dumps([assignment.name]))
+		)
+
+		frappe.delete_doc("Material Request", purchase_mr.name, ignore_permissions=True)
+
+		assignment.reload()
+		self.assertFalse(assignment.replacement_purchase_request)
+		self.assertEqual(assignment.replacement_material_request, issue_mr)
+		self.assertEqual(assignment.replacement_requested, 1)
+
 	def test_non_ppe_material_request_cancel_is_a_noop(self):
 		mr = frappe.get_doc(
 			{

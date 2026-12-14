@@ -65,8 +65,10 @@
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
- "links": [],
- "modified": "2026-07-20 00:00:00.000000",
+ "links": [
+  {"group": "PPE", "link_doctype": "PPE Inspection", "link_fieldname": "employee_ppe_assignment"}
+ ],
+ "modified": "2026-12-14 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Stores",
  "name": "Employee PPE Assignment",

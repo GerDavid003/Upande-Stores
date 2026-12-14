@@ -376,6 +376,33 @@ class IntegrationTestCreateBulkPPEMaterialRequest(IntegrationTestCase):
 		mr = frappe.get_doc("Material Request", mr_name)
 		self.assertEqual(mr.items[0].employee, self.employee)
 
+	def test_records_every_assignment_on_the_material_request(self):
+		"""The MR's Connections tab reads custom_ppe_assignments, so every
+		assignment in the batch must be listed -- including two that merged
+		into a single item row."""
+		item_code = make_ppe_item(lifespan_months=6)
+		first = self._inactive_assignment(item_code=item_code)
+		second = self._inactive_assignment(item_code=item_code)
+
+		mr_name = create_bulk_ppe_material_request(json.dumps([first.name, second.name]))
+		mr = frappe.get_doc("Material Request", mr_name)
+
+		self.assertEqual(len(mr.items), 1)
+		self.assertEqual(
+			{row.employee_ppe_assignment for row in mr.custom_ppe_assignments}, {first.name, second.name}
+		)
+
+	def test_duplicated_material_request_does_not_carry_assignments(self):
+		"""Duplicating a PPE MR must not copy the assignment links, or the
+		copy would claim assignments it was never raised for. The Desk
+		Duplicate button skips no_copy fields (tables included); the server
+		copy_doc only does with ignore_no_copy=False."""
+		assignment = self._inactive_assignment()
+		mr_name = create_bulk_ppe_material_request(json.dumps([assignment.name]))
+
+		copy = frappe.copy_doc(frappe.get_doc("Material Request", mr_name), ignore_no_copy=False)
+		self.assertFalse(copy.get("custom_ppe_assignments"))
+
 	def test_merges_two_assignments_for_the_same_employee_and_item(self):
 		item_code = make_ppe_item(lifespan_months=6)
 		first = self._inactive_assignment(item_code=item_code)
@@ -524,6 +551,15 @@ class IntegrationTestCreateBulkPPEPurchaseRequest(IntegrationTestCase):
 
 		assignment.reload()
 		self.assertEqual(assignment.replacement_purchase_request, mr_name)
+
+	def test_records_assignments_on_the_purchase_request(self):
+		"""Purchase rows merge by item across employees, so the item rows
+		can't say which assignments they cover -- custom_ppe_assignments must."""
+		assignment, _ = self._assignment_with_replacement_mr()
+		mr_name = create_bulk_ppe_purchase_request(json.dumps([assignment.name]))
+
+		mr = frappe.get_doc("Material Request", mr_name)
+		self.assertEqual([row.employee_ppe_assignment for row in mr.custom_ppe_assignments], [assignment.name])
 
 	def test_rejects_assignment_with_no_replacement_material_request(self):
 		assignment = frappe.get_doc(

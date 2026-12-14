@@ -6,3 +6,4 @@
 # Patches added in this section will be executed after doctypes are migrated
 upande_stores.patches.v1.remove_employee_request_leftovers
 upande_stores.patches.v1.remove_stale_material_request_item_description_property_setters
+upande_stores.patches.v1.backfill_material_request_ppe_assignments

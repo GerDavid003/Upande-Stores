@@ -187,6 +187,21 @@ def _load_assignments(assignments):
 	return docs
 
 
+def _record_assignments(mr, assignments):
+	"""List the assignments on the MR itself. Item rows merge (by employee+item
+	for issues, by item for purchases) so they can't say which assignments they
+	cover; the Material Request Connections tab reads this table instead."""
+	for assignment in assignments:
+		mr.append(
+			"custom_ppe_assignments",
+			{
+				"employee_ppe_assignment": assignment.name,
+				"employee": assignment.employee,
+				"item_code": assignment.item_code,
+			},
+		)
+
+
 def _check_same_scope(assignments):
 	first = assignments[0]
 	for assignment in assignments[1:]:
@@ -258,6 +273,7 @@ def create_bulk_ppe_material_request(assignments):
 				"cost_center": row["cost_center"] or _default_cost_center(item_code, first.company),
 			},
 		)
+	_record_assignments(mr, docs)
 	mr.insert()
 
 	for assignment in docs:
@@ -332,6 +348,7 @@ def create_bulk_ppe_purchase_request(assignments):
 				"cost_center": row["cost_center"] or _default_cost_center(item_code, first.company),
 			},
 		)
+	_record_assignments(mr, docs)
 	mr.insert()
 
 	for assignment in docs:

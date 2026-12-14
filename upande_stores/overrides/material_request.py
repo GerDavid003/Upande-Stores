@@ -106,16 +106,25 @@ def sync_accounting_dimensions_to_items(doc, method=None):
 
 
 def unlink_ppe_replacement(doc, method=None):
-	"""Material Request on_cancel/on_trash: if this MR was a PPE Issuance
-	request, clear the replacement lock on any Employee PPE Assignment
-	pointing at it."""
-	if not doc.get("custom_ppe_issuance"):
-		return
+	"""Material Request on_cancel/on_trash: clear any Employee PPE Assignment
+	link pointing at this MR, so the assignment can be requested again.
+
+	- PPE Issuance MR: clears the replacement lock (replacement_requested +
+	  replacement_material_request).
+	- Purchase MR: clears replacement_purchase_request. These don't carry
+	  custom_ppe_issuance, so they're matched by the link itself; the issue
+	  MR and the replacement lock are left as they are."""
+	if doc.get("custom_ppe_issuance"):
+		for name in frappe.get_all(
+			"Employee PPE Assignment", filters={"replacement_material_request": doc.name}, pluck="name"
+		):
+			frappe.db.set_value(
+				"Employee PPE Assignment",
+				name,
+				{"replacement_requested": 0, "replacement_material_request": None},
+			)
+
 	for name in frappe.get_all(
-		"Employee PPE Assignment", filters={"replacement_material_request": doc.name}, pluck="name"
+		"Employee PPE Assignment", filters={"replacement_purchase_request": doc.name}, pluck="name"
 	):
-		frappe.db.set_value(
-			"Employee PPE Assignment",
-			name,
-			{"replacement_requested": 0, "replacement_material_request": None},
-		)
+		frappe.db.set_value("Employee PPE Assignment", name, "replacement_purchase_request", None)
