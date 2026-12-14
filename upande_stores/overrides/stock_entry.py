@@ -340,3 +340,30 @@ def delete_ppe_assignments(doc, method=None):
 				title=f"delete_ppe_assignments: failed to delete {name} for Stock Entry {doc.name}",
 				message=frappe.get_traceback(),
 			)
+
+
+def validate_transit_driver_vehicle(doc, method=None):
+	"""Driver Name and Vehicle Registration travel with goods sent via a transit warehouse.
+
+	Required on an Add to Transit entry. On an End Transit entry they are always copied from the
+	outgoing (dispatch) entry, so the receipt shows the same driver and truck -- even when the
+	dispatch predates these fields and they are blank.
+	"""
+	if doc.purpose != "Material Transfer":
+		return
+
+	doc.custom_driver_name = (doc.get("custom_driver_name") or "").strip()
+
+	if doc.outgoing_stock_entry:
+		driver, vehicle = frappe.db.get_value(
+			"Stock Entry", doc.outgoing_stock_entry, ["custom_driver_name", "custom_vehicle"]
+		) or (None, None)
+		doc.custom_driver_name = driver or ""
+		doc.custom_vehicle = vehicle or None
+		return
+
+	if doc.add_to_transit and not (doc.custom_driver_name and doc.get("custom_vehicle")):
+		frappe.throw(
+			_("Driver Name and Vehicle Registration are required when Add to Transit is ticked"),
+			title=_("Missing Transport Details"),
+		)
