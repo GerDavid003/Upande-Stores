@@ -107,6 +107,7 @@ frappe.query_reports["Material Transfer Transit Tracker"] = {
 		},
 		{ fieldname: "source_warehouse", label: __("Source Warehouse"), fieldtype: "Link", options: "Warehouse" },
 		{ fieldname: "transit_warehouse", label: __("Transit Warehouse"), fieldtype: "Link", options: "Warehouse" },
+		{ fieldname: "vehicle", label: __("Vehicle Registration"), fieldtype: "Link", options: "Vehicle" },
 		{ fieldname: "target_warehouse", label: __("Target Warehouse"), fieldtype: "Link", options: "Warehouse" },
 		{ fieldname: "item_code", label: __("Item Code"), fieldtype: "Link", options: "Item" },
 		{ fieldname: "item_group", label: __("Item Group"), fieldtype: "Link", options: "Item Group" },

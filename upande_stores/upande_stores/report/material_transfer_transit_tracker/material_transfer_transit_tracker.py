@@ -67,6 +67,8 @@ def get_columns():
 		{"label": _("Value in Transit"), "fieldname": "value_in_transit", "fieldtype": "Currency", "width": 120},
 		{"label": _("Source Warehouse"), "fieldname": "source_warehouse", "fieldtype": "Link", "options": "Warehouse", "width": 170},
 		{"label": _("Transit Warehouse"), "fieldname": "transit_warehouse", "fieldtype": "Link", "options": "Warehouse", "width": 170},
+		{"label": _("Driver Name"), "fieldname": "driver_name", "fieldtype": "Data", "width": 140},
+		{"label": _("Vehicle Registration"), "fieldname": "vehicle", "fieldtype": "Link", "options": "Vehicle", "width": 130},
 		{"label": _("Target Warehouse(s)"), "fieldname": "target_warehouses", "fieldtype": "Data", "width": 180},
 		{"label": _("Receipts"), "fieldname": "receipt_count", "disable_total": 1, "fieldtype": "Int", "width": 80},
 		{"label": _("Last Receipt Date"), "fieldname": "last_receipt_date", "fieldtype": "Date", "width": 110},
@@ -162,6 +164,7 @@ def get_linked_rows(filters, flower_groups, transit_whs):
 	for key, clause in (
 		("source_warehouse", "d.s_warehouse = %(source_warehouse)s"),
 		("transit_warehouse", "d.t_warehouse = %(transit_warehouse)s"),
+		("vehicle", "se.custom_vehicle = %(vehicle)s"),
 		("item_code", "d.item_code = %(item_code)s"),
 		("item_group", "i.item_group IN %(item_groups)s"),
 		("farm", "COALESCE(NULLIF(d.farm, ''), se.farm) = %(farm)s"),
@@ -196,7 +199,9 @@ def get_linked_rows(filters, flower_groups, transit_whs):
 			COALESCE(NULLIF(d.farm, ''), se.farm) AS farm,
 			COALESCE(NULLIF(d.business_unit, ''), se.business_unit) AS business_unit,
 			se.company,
-			se.owner AS sent_by
+			se.owner AS sent_by,
+			se.custom_driver_name AS driver_name,
+			se.custom_vehicle AS vehicle
 		FROM `tabStock Entry Detail` d
 		INNER JOIN `tabStock Entry` se ON se.name = d.parent
 		INNER JOIN `tabItem` i ON i.name = d.item_code
@@ -367,6 +372,7 @@ def get_unlinked_rows(filters, flower_groups, transit_whs):
 	for key, clause in (
 		("source_warehouse", "d.s_warehouse = %(source_warehouse)s"),
 		("transit_warehouse", "d.t_warehouse = %(transit_warehouse)s"),
+		("vehicle", "se.custom_vehicle = %(vehicle)s"),
 		("item_code", "d.item_code = %(item_code)s"),
 		("item_group", "i.item_group IN %(item_groups)s"),
 		("farm", "COALESCE(NULLIF(d.farm, ''), se.farm) = %(farm)s"),
@@ -400,7 +406,9 @@ def get_unlinked_rows(filters, flower_groups, transit_whs):
 			COALESCE(NULLIF(d.farm, ''), se.farm) AS farm,
 			COALESCE(NULLIF(d.business_unit, ''), se.business_unit) AS business_unit,
 			se.company,
-			se.owner AS sent_by
+			se.owner AS sent_by,
+			se.custom_driver_name AS driver_name,
+			se.custom_vehicle AS vehicle
 		FROM `tabStock Entry Detail` d
 		INNER JOIN `tabStock Entry` se ON se.name = d.parent
 		INNER JOIN `tabItem` i ON i.name = d.item_code
