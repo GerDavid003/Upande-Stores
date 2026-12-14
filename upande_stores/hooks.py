@@ -95,7 +95,7 @@ doctype_list_js = {"Employee PPE Assignment": "public/js/employee_ppe_assignment
 # ------------
 
 before_uninstall = "upande_stores.uninstall.before_uninstall"
-# after_uninstall = "upande_stores.uninstall.after_uninstall"
+after_uninstall = "upande_stores.uninstall.after_uninstall"
 
 # Integration Setup
 # ------------------
