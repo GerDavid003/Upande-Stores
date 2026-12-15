@@ -7,8 +7,10 @@ from upande_stores.tests.transfer_tracker_fixtures import (
 	COMPANY,
 	STORE_A,
 	STORE_B,
+	TEST_VEHICLE,
 	TRUCK,
 	_entry,
+	make_test_vehicle,
 	make_store_item,
 	receive_stock,
 	transfer,
@@ -289,3 +291,36 @@ class TestMaterialTransferTransitTracker(IntegrationTestCase):
 				get_receipts(line, "Linked")
 		finally:
 			frappe.set_user("Administrator")
+
+
+class TestTransitTrackerDriverVehicle(IntegrationTestCase):
+	def setUp(self):
+		self.item = make_store_item()
+		receive_stock(self.item, STORE_A, 1000)
+		make_test_vehicle()
+
+	def rows(self, **extra):
+		return [r for r in run(**extra) if r.get("item_code") == self.item]
+
+	def test_linked_row_shows_driver_and_vehicle(self):
+		send = transfer(
+			self.item, STORE_A, TRUCK, 10, add_to_transit=1,
+			custom_driver_name="Jane Driver", custom_vehicle=TEST_VEHICLE,
+		)
+		[row] = [r for r in self.rows() if r.outgoing_entry == send.name]
+		self.assertEqual(row.driver_name, "Jane Driver")
+		self.assertEqual(row.vehicle, TEST_VEHICLE)
+
+	def test_vehicle_filter(self):
+		other = make_test_vehicle("_TEST 002T")
+		transfer(self.item, STORE_A, TRUCK, 5, add_to_transit=1, custom_vehicle=TEST_VEHICLE)
+		second = transfer(self.item, STORE_A, TRUCK, 7, add_to_transit=1, custom_vehicle=other)
+		rows = self.rows(vehicle=other)
+		self.assertEqual([r.outgoing_entry for r in rows], [second.name])
+
+	def test_matched_row_blank_driver_and_vehicle(self):
+		send = transfer(self.item, STORE_A, TRUCK, 4)
+		[row] = [r for r in self.rows() if r.outgoing_entry == send.name]
+		self.assertFalse(row.driver_name)
+		self.assertFalse(row.vehicle)
+		self.assertEqual(self.rows(vehicle=TEST_VEHICLE), [])

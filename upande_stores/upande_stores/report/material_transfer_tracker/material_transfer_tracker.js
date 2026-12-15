@@ -38,5 +38,6 @@ frappe.query_reports["Material Transfer Tracker"] = {
 		},
 		{ fieldname: "material_request", label: __("Material Request"), fieldtype: "Link", options: "Material Request" },
 		{ fieldname: "include_drafts", label: __("Include Drafts"), fieldtype: "Check", default: 0 },
+		{ fieldname: "pending_only", label: __("Pending Only"), fieldtype: "Check", default: 0 },
 	],
 };

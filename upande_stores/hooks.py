@@ -95,7 +95,7 @@ doctype_list_js = {"Employee PPE Assignment": "public/js/employee_ppe_assignment
 # ------------
 
 before_uninstall = "upande_stores.uninstall.before_uninstall"
-# after_uninstall = "upande_stores.uninstall.after_uninstall"
+after_uninstall = "upande_stores.uninstall.after_uninstall"
 
 # Integration Setup
 # ------------------
@@ -153,7 +153,10 @@ doc_events = {
 		"on_trash": "upande_stores.overrides.material_request.unlink_ppe_replacement",
 	},
 	"Stock Entry": {
-		"validate": "upande_stores.overrides.stock_entry.inherit_accounting_dimensions_from_material_request",
+		"validate": [
+			"upande_stores.overrides.stock_entry.inherit_accounting_dimensions_from_material_request",
+			"upande_stores.overrides.stock_entry.validate_transit_driver_vehicle",
+		],
 		"on_submit": [
 			"upande_stores.overrides.stock_entry.lock_issued_employee",
 			"upande_stores.overrides.stock_entry.create_ppe_assignments",

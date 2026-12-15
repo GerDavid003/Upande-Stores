@@ -1,5 +1,6 @@
 import frappe
 from frappe import _
+from frappe.utils import flt
 
 from upande_stores.upande_stores.report.transfer_tracker_utils import (
 	get_flower_item_groups,
@@ -36,6 +37,10 @@ def get_columns():
 		{"label": _("Company"), "fieldname": "company", "fieldtype": "Link", "options": "Company", "width": 130},
 		{"label": _("Material Request"), "fieldname": "material_request", "fieldtype": "Link", "options": "Material Request", "width": 140},
 		{"label": _("Requested By"), "fieldname": "requested_by", "fieldtype": "Link", "options": "User", "width": 160},
+		{"label": _("Requested Qty"), "fieldname": "requested_qty", "disable_total": 1, "fieldtype": "Float", "width": 100},
+		{"label": _("Transferred to Date"), "fieldname": "transferred_qty", "disable_total": 1, "fieldtype": "Float", "width": 120},
+		{"label": _("Pending Qty"), "fieldname": "pending_qty", "disable_total": 1, "fieldtype": "Float", "width": 100},
+		{"label": _("MR Status"), "fieldname": "mr_status", "fieldtype": "Data", "width": 120},
 		{"label": _("Created By"), "fieldname": "created_by", "fieldtype": "Link", "options": "User", "width": 160},
 	]
 
@@ -74,7 +79,7 @@ def get_data(filters):
 
 	extra_conditions = "".join(f"AND {c}\n\t\t\t" for c in conditions)
 
-	return frappe.db.sql(
+	rows = frappe.db.sql(
 		f"""
 		SELECT
 			se.name AS stock_entry,
@@ -97,6 +102,7 @@ def get_data(filters):
 			COALESCE(NULLIF(d.business_unit, ''), se.business_unit) AS business_unit,
 			se.company,
 			d.material_request,
+			d.material_request_item,
 			mr.owner AS requested_by,
 			se.owner AS created_by
 		FROM `tabStock Entry` se
@@ -119,3 +125,45 @@ def get_data(filters):
 		values,
 		as_dict=True,
 	)
+	add_material_request_progress(rows)
+	if filters.get("pending_only"):
+		rows = [
+			r for r in rows if flt(r.pending_qty) > 0 and r.mr_status not in ("Stopped", "Closed", "Cancelled")
+		]
+	return rows
+
+
+def add_material_request_progress(rows):
+	"""Requested / transferred-to-date / pending (stock UOM) of each row's Material Request line.
+
+	Transferred to Date is ERPNext's own `ordered_qty` on the request line: the sum of submitted
+	Stock Entry lines against it, transit dispatches included (End Transit receipts carry no request
+	link, so nothing counts twice). It is the request line's current state, so every transfer against
+	the same line shows the same figures.
+	"""
+	mr_items = tuple({r.material_request_item for r in rows if r.material_request_item})
+	if not mr_items:
+		return
+	lines = {
+		m.name: m
+		for m in frappe.db.sql(
+			"""
+			SELECT mri.name, mri.stock_qty, mri.ordered_qty, mr.status
+			FROM `tabMaterial Request Item` mri
+			INNER JOIN `tabMaterial Request` mr ON mr.name = mri.parent
+			WHERE mri.name IN %(names)s
+			""",
+			{"names": mr_items},
+			as_dict=True,
+		)
+	}
+	for row in rows:
+		line = lines.get(row.material_request_item)
+		if not line:
+			continue
+		row.update(
+			requested_qty=flt(line.stock_qty),
+			transferred_qty=flt(line.ordered_qty),
+			pending_qty=max(flt(line.stock_qty) - flt(line.ordered_qty), 0),
+			mr_status=line.status,
+		)
